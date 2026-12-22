@@ -121,13 +121,40 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(call["headers"]["authorization"], "Bearer sk-openai-secret")
         self.assertEqual(call["payload"]["model"], "some-model")
         self.assertEqual(call["payload"]["stream"], False)
-        self.assertEqual(call["payload"]["temperature"], 0)
+        # GPT-6 reasoning models reject a custom temperature; the adapter must
+        # not force temperature=0 (a gateway may surface that as a generic 502).
+        self.assertNotIn("temperature", call["payload"])
         self.assertEqual(
             call["payload"]["messages"],
             [{"role": "system", "content": "系统"}, {"role": "user", "content": "用户"}],
         )
         self.assertNotIn("max_tokens", call["payload"])
         self.assertNotIn("sk-openai-secret", repr(provider))
+
+    def test_openai_bare_origin_gets_v1_prefix(self):
+        captured = []
+        payload = {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}
+        provider = OpenAICompatibleProvider(
+            api_key="k", model="gpt-6.1-sol", base_url="https://api.example.test"
+        )
+        with mock.patch(URLOPEN, fake_urlopen(captured, payload)):
+            provider.complete(system="s", user="u")
+        self.assertEqual(
+            captured[0]["url"], "https://api.example.test/v1/chat/completions"
+        )
+        self.assertNotIn("temperature", captured[0]["payload"])
+        for base, expected in [
+            ("https://api.example.test/", "https://api.example.test/v1/chat/completions"),
+            ("https://api.example.test/v1", "https://api.example.test/v1/chat/completions"),
+            (
+                "https://api.example.test/v1/chat/completions",
+                "https://api.example.test/v1/chat/completions",
+            ),
+            ("https://api.example.test/custom", "https://api.example.test/custom/chat/completions"),
+        ]:
+            with self.subTest(base=base):
+                p = OpenAICompatibleProvider(api_key="k", model="m", base_url=base)
+                self.assertEqual(p._endpoint(), expected)
 
     def test_openai_full_chat_endpoint_and_content_list(self):
         captured = []

@@ -186,6 +186,14 @@ class OpenAICompatibleProvider:
         base = self.base_url.rstrip("/")
         if base.endswith("/chat/completions"):
             return base
+        # OpenAI-compatible clients conventionally use a base URL ending in
+        # /v1. If the user only pasted the origin (e.g. https://api.example.com),
+        # fill in the standard prefix rather than posting to the website root.
+        from urllib.parse import urlsplit
+
+        path = urlsplit(base).path
+        if path in ("", "/"):
+            base = base + "/v1"
         return base + "/chat/completions"
 
     def complete(self, *, system: str, user: str) -> str:
@@ -197,13 +205,16 @@ class OpenAICompatibleProvider:
         }
         payload: dict = {
             "model": self.model,
-            "temperature": 0,
             "stream": False,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
         }
+        # Deliberately do NOT send "temperature" or "max_tokens": GPT-6 reasoning
+        # models only accept their default temperature and reject max_tokens.
+        # Gateway/proxy providers may surface that upstream rejection as a
+        # generic 502 "Upstream service temporarily unavailable".
         if self.max_tokens is not None:
             payload["max_tokens"] = self.max_tokens
         data = _urlopen_response(url, payload, headers, self.timeout, [self._api_key])

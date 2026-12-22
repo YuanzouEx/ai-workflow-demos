@@ -1216,7 +1216,7 @@ class _SettingsDialog(tk.Toplevel):
             inner,
             "Base URL",
             self.base_url_var,
-            "Anthropic 可留空；OpenAI 兼容必填",
+            "Anthropic 可留空；兼容端点仅域名自动补 /v1",
         )
         tk.Label(
             inner, text="API Key（密码掩码）", bg=CARD, fg=TEXT, font=app._font(9)

@@ -44,9 +44,10 @@
 - 可选确定性纯文本版（`--summary PATH`）与结构化 JSON（`--json PATH`），都由同一份事实源渲染。
 - 中文/日文（`--lang zh|ja`）输出；日本语用日文正式体及日文字体配置，证据引文始终保留原文。
 - 失败降级 Word + 明确退出码；只对超时 / HTTP 429 / 5xx 做最多 3 次额外重试（1s/2s/4s 退避）。
+- **OpenAI 兼容适配层不强制发送 `temperature`（默认也不发 `max_tokens`）**，兼容 GPT‑6.1 Sol 等只接受默认温度的推理模型；Base URL 只填域名时自动补 `/v1` 再拼 `/chat/completions`。
 - 输出文件被 Word/WPS 等程序占用时：GUI 在调用模型前自动改存为同目录的 `_2.docx` 等可用文件名并提示；CLI 提前报错提示关闭占用程序或更换 `--output`，不会抛出“未预期错误”。
 - 输入大小与模型调用次数保护；真实 API Key 只从环境变量或 GUI 会话密码框读取，**绝不落盘**。
-- 127 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/样例夹具。
+- 128 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/样例夹具。
 
 ## 快速开始（Windows）
 
@@ -100,7 +101,7 @@ python minutes.py --demo --input examples/sample_meeting.txt `
 点击右上角“API 设置”打开对话框：
 
 - 提供方：`Anthropic` / `OpenAI 兼容端点` / `演示模式（仅内置样例，非真实 AI）`。
-- 模型 ID、Base URL（OpenAI 兼容必填；Anthropic 可留空使用 `https://api.anthropic.com`）。
+- 模型 ID、Base URL（OpenAI 兼容必填；只填域名会自动补 `/v1`；Anthropic 可留空使用 `https://api.anthropic.com`）。
 - API Key：密码掩码输入，**仅保存在本次会话内存**；关闭窗口即失效。留空则使用环境变量或此前同一提供方的会话密钥。
 - 非敏感设置保存到 `%APPDATA%\MeetingMinutes\settings.json`（Windows）；配置文件绝不包含 API Key。
 
@@ -143,6 +144,8 @@ python minutes.py --input examples/sample_meeting.txt --output out.docx
 ```
 
 模型 ID 不写死在代码里；上面的模型名称只是配置示例，具体以你账号和控制台的可用模型为准。`--provider`、`--model`、`--base-url`、`--api-key` 可临时覆盖环境变量。**不建议**在命令行传 `--api-key`（会留在 shell 历史/进程列表）；优先用环境变量或 GUI 会话输入。
+
+OpenAI 兼容请求只发送 `model`、`messages`、`stream: false`（可选 `max_tokens` 仅当调用方显式提供）；**不发送 `temperature`**。这一点对 GPT‑6.1 Sol 等推理模型很关键：它们只接受默认温度，显式 `temperature: 0` 会被拒绝，而部分中转网关会把上游的这类拒绝包装成笼统的 `HTTP 502 Upstream service temporarily unavailable`。若 Base URL 只填了 `https://api.example.com`，适配层会自动请求 `https://api.example.com/v1/chat/completions`。
 
 ## 命令行参考
 
@@ -269,6 +272,13 @@ python minutes.py --clipboard --output minutes.docx
 - 任一模型调用最终失败，或多段处理中任一段失败：**不输出半份 AI 纪要**。CLI 在 `--output` 写降级 `.docx`：开头“AI 整理失败，请人工处理”+原因，随后完整原始文字稿；退出码 2。GUI 弹出说明并同样生成降级 Word，可打开。
 - 重试耗尽时的 GUI 失败提示属于真实失败路径，不伪装成功；`--summary` / `--json` 只在 AI 成功后写出。
 
+### 遇到 HTTP 502 `Upstream service temporarily unavailable` 怎么判断
+
+- **能收到上游的 502 说明请求已经通过了 API Key 鉴权**；Key 错/无权限通常直接是 401/403（本工具会显示“鉴权失败”）。所以这不是“Key 填错了”的典型表现。
+- 本工具此前对 OpenAI 兼容请求强制发送 `temperature: 0`。GPT‑6.1 Sol 是推理模型，官方支持 Chat Completions，但不接受自定义温度（只接受默认值）；部分中转网关会把这类上游拒绝包装成 502。现已移除该参数（也不默认发送 `max_tokens`）。参考 [OpenAI《Using GPT-6》](https://developers.openai.com/api/docs/guides/latest-model)。
+- 如果更新重启后仍持续 502：说明当前网关/当前模型的**上游渠道**暂时不可用。请换用该网关控制台里显示可用的其他模型、稍后重试，或换用官方端点/其他提供方；这已不是本工具请求格式能单独解决的了。也可以在 API 设置里检查 Base URL 是否为正确的 `/v1` 地址（只填域名时新版会自动补 `/v1`）。
+- 现在 GUI 的失败弹窗属于**降级产物提示**：原始会议稿没有被丢弃；底部状态区仍可打开该 Word，或重试生成。
+
 ## 架构与代码结构
 
 ```mermaid
@@ -327,13 +337,13 @@ meeting-minutes/
 python -m unittest discover -s tests -t . -v
 ```
 
-当前结果：**127 tests OK**（Python 3.12，Windows，无网络调用）。
+当前结果：**128 tests OK**（Python 3.12，Windows，无网络调用）。
 
 覆盖重点：
 
 - `test_text_utils.py` / `test_chunking.py`：标题/日期/名单/与会人启发式，会议日期/地点的元数据行解析与冲突报错；长稿覆盖、重叠、说话人边界、单超长行窗口；
 - `test_validation.py`：合法/非法 JSON、虚构引文、错位行号修复、名单外负责人回退、多负责人、日期状态、无日期时禁止 inferred、归并证据子集、超 30 字文本不被截断；
-- `test_providers.py`：Anthropic/OpenAI 请求形状、URL 归一、401/403/400/429/5xx/超时分类、Key 不出现在 repr/错误、重试退避与耗尽、build_provider；
+- `test_providers.py`：Anthropic/OpenAI 请求形状、OpenAI 不发送 `temperature`、仅域名补 `/v1`、URL 归一、401/403/400/429/5xx/超时分类、Key 不出现在 repr/错误、重试退避与耗尽、build_provider；
 - `test_service.py`：单段抽取、分段 map→reduce 调用数、归并新增证据被拒、部分分段失败、超时重试、会议日期/地点从文字稿元数据自动识别（显式参数优先、矛盾值报错）、元数据缺失回退、输入/调用保护、demo 只接受内置样例；
 - `test_render.py`：Word 版式/表格样式/页眉演示标记/页码/证据附录/空区块/日文标签与字体/降级文档/纯文本/JSON/路径冲突，以及占用文件检测、自动改名候选与 `PermissionError` 中文化；
 - `test_cli.py`：demo 端到端、各参数/退出码、剪贴板注入、不可达真实端点的降级 Word 与退出码 2、输出被占用时提前报错不改旧文件、`--help` 隐私警示；
