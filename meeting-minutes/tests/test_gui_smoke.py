@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+try:
+    import tkinter as tk
+except Exception:  # pragma: no cover
+    tk = None
+
+from docx import Document
+
+from meeting_minutes.gui import MinutesApp
+from tests.helpers import ScriptedProvider
+from tests.test_service import TEXT, valid_single_raw
+
+
+def _button_texts(widget):
+    found = []
+    for child in widget.winfo_children():
+        try:
+            text = child.cget("text")
+        except Exception:
+            text = None
+        if text:
+            found.append(str(text))
+        found.extend(_button_texts(child))
+    return found
+
+
+@unittest.skipIf(tk is None, "tkinter is not available")
+class GuiSmokeTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as exc:  # pragma: no cover - display-less CI
+            self._tmp.cleanup()
+            self.skipTest(f"Tk display unavailable: {exc}")
+        self.root.withdraw()
+        self.addCleanup(self._tmp.cleanup)
+
+        def destroy():
+            try:
+                self.root.destroy()
+            except tk.TclError:
+                pass
+
+        self.addCleanup(destroy)
+
+    def _env(self, **extra):
+        env = {"APPDATA": str(self.tmp), "PATH": os.environ.get("PATH", "")}
+        env.update(extra)
+        return env
+
+    def _app(self, *, env=None, provider_factory=None):
+        return MinutesApp(
+            self.root,
+            env=self._env() if env is None else env,
+            settings_path=self.tmp / "MeetingMinutes" / "settings.json",
+            provider_factory=provider_factory,
+        )
+
+    def _wait_generation(self, app, timeout=15.0):
+        deadline = time.time() + timeout
+        while app._generating and time.time() < deadline:
+            self.root.update()
+            time.sleep(0.02)
+        self.root.update()
+        self.assertFalse(app._generating, app.status_label.cget("text"))
+
+    def test_first_run_is_unconfigured_with_explicit_actions_no_network(self):
+        app = self._app()
+        self.assertFalse(app._demo_active)
+        self.assertEqual(app.provider_status_label.cget("text"), "未配置模型 API")
+        self.assertNotEqual(app.notice_frame.grid_info(), {})
+        text = app.notice_frame.winfo_children()[0]
+        labels = _button_texts(text)
+        self.assertIn("配置 API", labels)
+        self.assertIn("用内置样例演示", labels)
+        self.assertEqual(app.demo_var.get(), False)
+        self.assertEqual(app.char_label.cget("text"), "0 字符")
+        self.assertEqual(app.provider_status_label.cget("fg"), "#8A4B08")
+
+        # Typing only updates the counter; it does not submit, call a model or write a file.
+        app.text.insert("1.0", "张三：先别发出去，这是一份草稿。")
+        self.root.update()
+        self.assertEqual(
+            app.char_label.cget("text"), f"{len('张三：先别发出去，这是一份草稿。')} 字符"
+        )
+        self.assertFalse(app._generating)
+        self.assertIsNone(app._last_result)
+        self.assertEqual(list(self.tmp.glob("*.docx")), [])
+
+        # Empty submit shows an inline warning and writes nothing.
+        app.text.delete("1.0", "end")
+        out = self.tmp / "never.docx"
+        app.output_var.set(str(out))
+        app._on_generate()
+        self.root.update()
+        self.assertIn("请先输入或粘贴会议文字稿", app.status_label.cget("text"))
+        self.assertFalse(app._generating)
+        self.assertFalse(out.exists())
+
+    def test_invalid_gui_date_and_output_are_inline_errors(self):
+        app = self._app()
+        app.text.insert("1.0", "张三：内容。")
+        app.date_var.set("2026/12/15")
+        app.output_var.set(str(self.tmp / "x.docx"))
+        app._on_generate()
+        self.assertIn("YYYY-MM-DD", app.status_label.cget("text"))
+        app.date_var.set("")
+        app.output_var.set(str(self.tmp / "x.txt"))
+        app._on_generate()
+        self.assertIn(".docx", app.status_label.cget("text"))
+        self.assertFalse(app._generating)
+
+    def test_demo_mode_loads_sample_locks_fields_and_generates_labeled_files(self):
+        app = self._app()
+        # Put a draft in place to prove demo entry/exit does not destroy the user's text.
+        app.text.insert("1.0", "我的草稿")
+        app.title_var.set("我的标题")
+        app._refresh_char_counter()
+        app.enter_demo_mode()
+        self.root.update()
+        self.assertTrue(app._demo_active)
+        self.assertTrue(app.demo_var.get())
+        self.assertEqual(app.date_var.get(), "2026-12-15")
+        self.assertEqual(app.location_var.get(), "三楼第一会议室")
+        self.assertEqual(app.lang_display_var.get(), "中文（zh）")
+        self.assertEqual(str(app.text.cget("state")), "disabled")
+        self.assertEqual(str(app.date_entry.cget("state")), "disabled")
+        # Output path stays editable (the user chooses where demo output goes).
+        self.assertNotEqual(str(app.output_entry.cget("state")), "disabled")
+        self.assertEqual(app.provider_status_label.cget("text"), "演示模式｜非真实 AI")
+        self.assertIn("演示模式", app.status_label.cget("text"))
+
+        out = self.tmp / "gui_demo.docx"
+        app.output_var.set(str(out))
+        app.summary_var.set(True)
+        app.json_var.set(True)
+        app.evidence_var.set(True)
+        app.generate_button.invoke()
+        self._wait_generation(app)
+        self.assertEqual(app._last_result, out)
+        self.assertTrue(out.exists())
+        self.assertTrue(out.with_suffix(".txt").exists())
+        self.assertTrue(out.with_suffix(".json").exists())
+        self.assertIn("演示模式", app.status_label.cget("text"))
+        self.assertIn("待定负责人 1 项", app.status_label.cget("text"))
+        self.assertIn("截止日期未明确 2 项（推定 4 项）", app.status_label.cget("text"))
+        self.assertTrue(app.open_word_button.winfo_manager())
+        self.assertTrue(app.open_folder_button.winfo_manager())
+        doc = Document(str(out))
+        self.assertIn("演示模式", doc.paragraphs[0].text)
+        self.assertEqual(len(doc.tables), 2)
+        self.assertEqual(str(app.generate_button.cget("state")), "normal")
+
+        # Exiting demo restores the draft and unlocks the editor.
+        app.exit_demo_mode()
+        self.root.update()
+        self.assertFalse(app._demo_active)
+        self.assertFalse(app.demo_var.get())
+        self.assertEqual(app.text.get("1.0", "end-1c"), "我的草稿")
+        self.assertEqual(app.title_var.get(), "我的标题")
+        self.assertEqual(str(app.text.cget("state")), "normal")
+        self.assertEqual(app.provider_status_label.cget("text"), "未配置模型 API")
+
+    def test_real_mode_handler_uses_injected_fake_backend_without_network(self):
+        provider = ScriptedProvider([valid_single_raw()])
+
+        def factory(_config):
+            return provider
+
+        env = self._env(
+            MEETING_MINUTES_PROVIDER="anthropic",
+            MEETING_MINUTES_MODEL="fake-model",
+            ANTHROPIC_API_KEY="fake-key",
+        )
+        app = self._app(env=env, provider_factory=factory)
+        self.assertIn("已配置：Anthropic · fake-model", app.provider_status_label.cget("text"))
+        self.assertEqual(app.notice_frame.grid_info(), {})
+        app.text.insert("1.0", TEXT)
+        app.date_var.set("2026-12-15")
+        out = self.tmp / "real_fake.docx"
+        app.output_var.set(str(out))
+        app.generate_button.invoke()
+        self._wait_generation(app)
+        self.assertEqual(len(provider.calls), 1)
+        self.assertTrue(out.exists())
+        self.assertEqual(app._last_result, out)
+        self.assertTrue(app.status_label.cget("text").startswith("已完成：real_fake.docx"))
+        self.assertIn("核心讨论 1 · 决议 1 · 待办 2", app.status_label.cget("text"))
+        doc = Document(str(out))
+        full = "\n".join(p.text for p in doc.paragraphs)
+        self.assertNotIn("演示模式", full)
+        self.assertIn("周五发版", full)
+        self.assertIn("完成报告", full)
+
+    def test_settings_are_applied_in_memory_and_key_never_saved(self):
+        app = self._app()
+        app.apply_settings_from_dialog(
+            "anthropic", "claude-test", "", "session-only-secret-123"
+        )
+        self.root.update()
+        self.assertEqual(app.settings.provider, "anthropic")
+        self.assertEqual(app.settings.model, "claude-test")
+        self.assertIn("已配置：Anthropic · claude-test", app.provider_status_label.cget("text"))
+        settings_file = self.tmp / "MeetingMinutes" / "settings.json"
+        self.assertTrue(settings_file.exists())
+        raw = settings_file.read_text(encoding="utf-8")
+        self.assertNotIn("session-only-secret-123", raw)
+        self.assertNotIn("api_key", raw)
+        self.assertEqual(app._session_key, "session-only-secret-123")
+        # A different provider does not reuse the Anthropic session key.
+        self.assertIsNone(app._session_key_for("openai-compatible"))
+
+
+if __name__ == "__main__":
+    unittest.main()

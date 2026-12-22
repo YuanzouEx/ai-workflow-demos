@@ -1,0 +1,274 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-22T17:37:20+08:00",
+  "demo": true,
+  "language": "zh",
+  "meeting": {
+    "title": "产品周会会议记录",
+    "meeting_date": "2026-12-15",
+    "location": "三楼第一会议室",
+    "attendees": [
+      "陈晨",
+      "林晓",
+      "周宁",
+      "许安"
+    ],
+    "attendee_source": "transcript"
+  },
+  "chunk_count": 1,
+  "planned_model_calls": 1,
+  "discussion_items": [
+    {
+      "text": "核心流程已跑通，但支付回调异常场景仍有两个用例未覆盖",
+      "evidence": [
+        {
+          "line": 9,
+          "quote": "核心流程已经跑通，但支付回调的异常场景还有两个用例没有覆盖"
+        }
+      ]
+    },
+    {
+      "text": "用户手册还差接口说明和常见问题两节",
+      "evidence": [
+        {
+          "line": 12,
+          "quote": "用户手册还差接口说明和常见问题两节"
+        }
+      ]
+    },
+    {
+      "text": "官网改版市场方案未确定，今天不拍板，下周再讨论",
+      "evidence": [
+        {
+          "line": 16,
+          "quote": "官网改版的市场方案还没有最终确定，今天先不拍板，下周再讨论"
+        }
+      ]
+    },
+    {
+      "text": "部分用户希望增加导出PDF功能，可作为后续迭代需求",
+      "evidence": [
+        {
+          "line": 17,
+          "quote": "部分用户希望增加导出PDF的功能"
+        },
+        {
+          "line": 18,
+          "quote": "可以作为后续迭代的需求，但这次版本不排期"
+        }
+      ]
+    },
+    {
+      "text": "客户满意度调研数据未收齐，需要延后",
+      "evidence": [
+        {
+          "line": 22,
+          "quote": "客户满意度调研原定这个月完成，现在数据还没收齐，需要延后"
+        }
+      ]
+    },
+    {
+      "text": "官网改版对接人说法不一，今天先不确定",
+      "evidence": [
+        {
+          "line": 20,
+          "quote": "我记得上次说是林晓，后来又听说是周宁，今天还没有确认到底是谁"
+        },
+        {
+          "line": 21,
+          "quote": "对接人今天先不定，等确认后再安排"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "text": "新版本定于2027年1月8日上线",
+      "evidence": [
+        {
+          "line": 15,
+          "quote": "新版本定在2027年1月8日上线"
+        }
+      ]
+    },
+    {
+      "text": "上线前一周进行全量回归测试",
+      "evidence": [
+        {
+          "line": 15,
+          "quote": "上线前一周进行全量回归测试"
+        }
+      ]
+    },
+    {
+      "text": "导出PDF先记录到需求池，本次版本不排期",
+      "evidence": [
+        {
+          "line": 18,
+          "quote": "这次版本不排期"
+        },
+        {
+          "line": 19,
+          "quote": "先记录到需求池，暂不排期"
+        }
+      ]
+    },
+    {
+      "text": "官网改版方案今天不决定，下周再讨论",
+      "evidence": [
+        {
+          "line": 16,
+          "quote": "今天先不拍板，下周再讨论"
+        }
+      ]
+    }
+  ],
+  "todos": [
+    {
+      "task": "补齐支付回调的两个异常场景测试用例",
+      "owner": "林晓",
+      "owner_status": "confirmed",
+      "owner_display": "林晓",
+      "owner_note": null,
+      "due_date": "2026-12-23",
+      "due_status": "inferred",
+      "due_source_text": "下周三前",
+      "due_display": "2026-12-23（推定）",
+      "due_note": null,
+      "status": "未开始",
+      "evidence": [
+        {
+          "line": 9,
+          "quote": "我下周三前补齐这两个用例"
+        }
+      ]
+    },
+    {
+      "task": "提交支付回调测试报告",
+      "owner": "林晓",
+      "owner_status": "confirmed",
+      "owner_display": "林晓",
+      "owner_note": null,
+      "due_date": "2026-12-30",
+      "due_status": "inferred",
+      "due_source_text": "12月30日前",
+      "due_display": "2026-12-30（推定）",
+      "due_note": null,
+      "status": "未开始",
+      "evidence": [
+        {
+          "line": 10,
+          "quote": "支付回调这部分就由林晓负责"
+        },
+        {
+          "line": 10,
+          "quote": "12月30日前把测试报告发出来"
+        },
+        {
+          "line": 11,
+          "quote": "12月30日前给测试报告"
+        }
+      ]
+    },
+    {
+      "task": "编写用户手册初稿（补齐接口说明与常见问题）",
+      "owner": "周宁",
+      "owner_status": "confirmed",
+      "owner_display": "周宁",
+      "owner_note": null,
+      "due_date": "2026-12-25",
+      "due_status": "inferred",
+      "due_source_text": "下周五前",
+      "due_display": "2026-12-25（推定）",
+      "due_note": null,
+      "status": "未开始",
+      "evidence": [
+        {
+          "line": 12,
+          "quote": "我来负责用户手册，下周五前交初稿"
+        }
+      ]
+    },
+    {
+      "task": "确认接口字段清单并发给周宁",
+      "owner": "许安",
+      "owner_status": "confirmed",
+      "owner_display": "许安",
+      "owner_note": null,
+      "due_date": "2026-12-16",
+      "due_status": "inferred",
+      "due_source_text": "明天",
+      "due_display": "2026-12-16（推定）",
+      "due_note": null,
+      "status": "未开始",
+      "evidence": [
+        {
+          "line": 13,
+          "quote": "周宁你直接找许安确认吧"
+        },
+        {
+          "line": 14,
+          "quote": "我明天确认字段清单并发给周宁"
+        }
+      ]
+    },
+    {
+      "task": "继续跟进客户满意度调研",
+      "owner": "许安",
+      "owner_status": "confirmed",
+      "owner_display": "许安",
+      "owner_note": null,
+      "due_date": null,
+      "due_status": "missing",
+      "due_source_text": null,
+      "due_display": "未明确",
+      "due_note": "新的截止日期等数据收齐后再定",
+      "status": "未开始",
+      "evidence": [
+        {
+          "line": 22,
+          "quote": "调研由许安继续跟进，新的截止日期等数据齐了再定"
+        }
+      ]
+    },
+    {
+      "task": "确认官网改版对接人",
+      "owner": null,
+      "owner_status": "conflict",
+      "owner_display": "待定",
+      "owner_note": null,
+      "due_date": null,
+      "due_status": "missing",
+      "due_source_text": null,
+      "due_display": "未明确",
+      "due_note": null,
+      "status": "未开始",
+      "evidence": [
+        {
+          "line": 20,
+          "quote": "我记得上次说是林晓，后来又听说是周宁，今天还没有确认到底是谁"
+        },
+        {
+          "line": 21,
+          "quote": "对接人今天先不定，等确认后再安排"
+        }
+      ]
+    }
+  ],
+  "review_notes": [
+    {
+      "description": "官网改版对接人存在冲突：许安提到林晓、周宁两种说法，陈晨确认今天暂不确定，需人工确认。",
+      "evidence": [
+        {
+          "line": 20,
+          "quote": "我记得上次说是林晓，后来又听说是周宁，今天还没有确认到底是谁"
+        },
+        {
+          "line": 21,
+          "quote": "对接人今天先不定，等确认后再安排"
+        }
+      ]
+    }
+  ],
+  "unparsed_items": []
+}

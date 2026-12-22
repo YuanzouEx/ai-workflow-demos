@@ -1,0 +1,153 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-22T17:30:00+08:00",
+  "demo": true,
+  "language": "ja",
+  "meeting": {
+    "title": "開発定例ミーティング",
+    "meeting_date": "2026-12-18",
+    "location": null,
+    "attendees": [
+      "王磊",
+      "佐藤",
+      "高桥"
+    ],
+    "attendee_source": "transcript"
+  },
+  "chunk_count": 1,
+  "planned_model_calls": 1,
+  "discussion_items": [
+    {
+      "text": "検索画面の要件定義書を更新し、翻訳用語集を先に整える",
+      "evidence": [
+        {
+          "line": 4,
+          "quote": "新しい検索画面の要件定義書を更新します。まず翻訳用の用語集が必要です。"
+        }
+      ]
+    },
+    {
+      "text": "テスト計画には未確定のケースが残っている",
+      "evidence": [
+        {
+          "line": 6,
+          "quote": "テスト計画について、まだ未確定のケースがあります。"
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "text": "リリース判断は2026年12月26日に実施する",
+      "evidence": [
+        {
+          "line": 9,
+          "quote": "リリース判断は12月26日に実施することで決定しましょう。"
+        },
+        {
+          "line": 10,
+          "quote": "賛成です。"
+        }
+      ]
+    }
+  ],
+  "todos": [
+    {
+      "task": "検索画面の要件定義書を更新する",
+      "owner": "王磊",
+      "owner_status": "confirmed",
+      "owner_display": "王磊",
+      "owner_note": null,
+      "due_date": "2026-12-25",
+      "due_status": "inferred",
+      "due_source_text": "来週の金曜日までに",
+      "due_display": "2026-12-25（推定）",
+      "due_note": null,
+      "status": "未開始",
+      "evidence": [
+        {
+          "line": 4,
+          "quote": "来週の金曜日までに、新しい検索画面の要件定義書を更新します。"
+        }
+      ]
+    },
+    {
+      "task": "翻訳用の用語集の初稿を共有する",
+      "owner": "佐藤",
+      "owner_status": "confirmed",
+      "owner_display": "佐藤",
+      "owner_note": null,
+      "due_date": "2026-12-23",
+      "due_status": "inferred",
+      "due_source_text": "来週の水曜日までに",
+      "due_display": "2026-12-23（推定）",
+      "due_note": null,
+      "status": "未開始",
+      "evidence": [
+        {
+          "line": 5,
+          "quote": "用語集は私が担当します。来週の水曜日までに初稿を共有します。"
+        }
+      ]
+    },
+    {
+      "task": "APIの仕様を確定する",
+      "owner": "王磊",
+      "owner_status": "confirmed",
+      "owner_display": "王磊",
+      "owner_note": null,
+      "due_date": "2026-12-23",
+      "due_status": "inferred",
+      "due_source_text": "水曜日までに",
+      "due_display": "2026-12-23（推定）",
+      "due_note": null,
+      "status": "未開始",
+      "evidence": [
+        {
+          "line": 7,
+          "quote": "水曜日までに確定します。"
+        }
+      ]
+    },
+    {
+      "task": "テスト計画をレビューする",
+      "owner": "佐藤",
+      "owner_status": "confirmed",
+      "owner_display": "佐藤",
+      "owner_note": null,
+      "due_date": "2026-12-25",
+      "due_status": "inferred",
+      "due_source_text": "来週金曜日までに",
+      "due_display": "2026-12-25（推定）",
+      "due_note": null,
+      "status": "未開始",
+      "evidence": [
+        {
+          "line": 7,
+          "quote": "テスト計画は佐藤さんが来週金曜日までにレビューしてください。"
+        }
+      ]
+    },
+    {
+      "task": "レビュー結果を共有する",
+      "owner": "佐藤",
+      "owner_status": "confirmed",
+      "owner_display": "佐藤",
+      "owner_note": null,
+      "due_date": "2026-12-25",
+      "due_status": "inferred",
+      "due_source_text": "その日のうちに",
+      "due_display": "2026-12-25（推定）",
+      "due_note": null,
+      "status": "未開始",
+      "evidence": [
+        {
+          "line": 8,
+          "quote": "レビュー結果はその日のうちに共有します。"
+        }
+      ]
+    }
+  ],
+  "review_notes": [],
+  "unparsed_items": []
+}
