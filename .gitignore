@@ -9,3 +9,4 @@ venv/
 .DS_Store
 Thumbs.db
 *.log
+/minutes_demo.docx

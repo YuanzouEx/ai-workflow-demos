@@ -12,6 +12,24 @@
 
 > 截图为真实 Tkinter 窗口在 Windows 桌面运行时的抓取。演示模式不是实际 AI 调用，界面和产物均已明确标注。
 
+## 快速上手
+
+在 Windows 仓库根目录打开 PowerShell，依次执行下面 3 行即可跑起来（先用内置样例，无需 API Key）：
+
+```powershell
+py -3 -m pip install -r requirements.txt --quiet
+py -3 minutes.py --demo --input examples/sample_meeting.txt --output minutes_demo.docx
+py -3 minutes_gui.py
+```
+
+- 第 1 行安装唯一第三方依赖 `python-docx`；第 2 行用内置样例 + 预置响应生成演示 Word `minutes_demo.docx`（不需要网络或 API Key）；第 3 行打开桌面 GUI。
+- 进入 GUI 后点击“用内置样例演示”可直接看演示模式；要调用真实模型，点“API 设置”填写自己的提供方/模型/Key。需要原文依据附录时，在第 2 行末尾加 `--evidence`。
+- 如果机器上没有 `py -3`，把命令中的 `py -3` 换成 `python` 即可。
+
+![终端实测：安装依赖并用演示模式生成 Word](assets/terminal_demo.png)
+
+> 终端截图为 Windows 上实际执行前两行命令的输出；第三条命令启动 Tkinter 桌面 GUI。
+
 ## 真实验证状态
 
 **截至交付，当前环境没有可用的模型 API Key，因此真实 Anthropic / OpenAI 兼容端点尚未完成实跑联调。**
@@ -49,7 +67,9 @@
 - 输入大小与模型调用次数保护；GUI 的 API Key 默认保存到 **Windows 凭据管理器**（可取消勾选改为仅本次会话），**绝不写入 settings.json、日志或输出文件**。
 - 136 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/凭据存储/样例夹具。
 
-## 快速开始（Windows）
+## 详细安装（可选虚拟环境）
+
+如果上面的“快速上手”已跑通，本节可以跳过；想把依赖隔离在项目虚拟环境里时使用下面的方式。
 
 环境要求：Windows 10/11；**Python 3.11+**（[python.org](https://www.python.org/) 的 Windows 安装包自带 Tkinter）；运行期唯一第三方依赖是 `python-docx`。
 
@@ -361,6 +381,7 @@ python -m unittest discover -s tests -t . -v
 python scripts/make_long_example.py       # 重建 examples/sample_long.txt
 python scripts/render_ja_fixture.py      # 重建日语夹具演示产物（非真实模型）
 python scripts/screenshot_session.py --state demo_result   # 打开真实 GUI 供截图
+powershell -ExecutionPolicy Bypass -File scripts/terminal_demo_session.ps1   # 在终端窗口复现 README 的 CLI 实测
 ```
 
 ## 已知限制与后续可做
