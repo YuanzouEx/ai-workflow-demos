@@ -47,7 +47,7 @@
 - **OpenAI 兼容适配层不强制发送 `temperature`（默认也不发 `max_tokens`）**，兼容 GPT‑6.1 Sol 等只接受默认温度的推理模型；Base URL 只填域名时自动补 `/v1` 再拼 `/chat/completions`。
 - 输出文件被 Word/WPS 等程序占用时：GUI 在调用模型前自动改存为同目录的 `_2.docx` 等可用文件名并提示；CLI 提前报错提示关闭占用程序或更换 `--output`，不会抛出“未预期错误”。
 - 输入大小与模型调用次数保护；真实 API Key 只从环境变量或 GUI 会话密码框读取，**绝不落盘**。
-- 128 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/样例夹具。
+- 129 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/样例夹具。
 
 ## 快速开始（Windows）
 
@@ -275,6 +275,7 @@ python minutes.py --clipboard --output minutes.docx
 ### 遇到 HTTP 502 `Upstream service temporarily unavailable` 怎么判断
 
 - **能收到上游的 502 说明请求已经通过了 API Key 鉴权**；Key 错/无权限通常直接是 401/403（本工具会显示“鉴权失败”）。所以这不是“Key 填错了”的典型表现。
+- 若 502 的正文是 `Upstream access forbidden, please contact administrator`：这是**网关的上游账号/模型分组权限被拒绝**。工具会把它识别为不可重试的永久错误，提示“你的 API Key 已通过网关鉴权，但网关用于此模型的上游账号无权访问”，不会再无意义重试；请换网关控制台里可用的模型或联系网关管理员。
 - 本工具此前对 OpenAI 兼容请求强制发送 `temperature: 0`。GPT‑6.1 Sol 是推理模型，官方支持 Chat Completions，但不接受自定义温度（只接受默认值）；部分中转网关会把这类上游拒绝包装成 502。现已移除该参数（也不默认发送 `max_tokens`）。参考 [OpenAI《Using GPT-6》](https://developers.openai.com/api/docs/guides/latest-model)。
 - 如果更新重启后仍持续 502：说明当前网关/当前模型的**上游渠道**暂时不可用。请换用该网关控制台里显示可用的其他模型、稍后重试，或换用官方端点/其他提供方；这已不是本工具请求格式能单独解决的了。也可以在 API 设置里检查 Base URL 是否为正确的 `/v1` 地址（只填域名时新版会自动补 `/v1`）。
 - 现在 GUI 的失败弹窗属于**降级产物提示**：原始会议稿没有被丢弃；底部状态区仍可打开该 Word，或重试生成。
@@ -337,13 +338,13 @@ meeting-minutes/
 python -m unittest discover -s tests -t . -v
 ```
 
-当前结果：**128 tests OK**（Python 3.12，Windows，无网络调用）。
+当前结果：**129 tests OK**（Python 3.12，Windows，无网络调用）。
 
 覆盖重点：
 
 - `test_text_utils.py` / `test_chunking.py`：标题/日期/名单/与会人启发式，会议日期/地点的元数据行解析与冲突报错；长稿覆盖、重叠、说话人边界、单超长行窗口；
 - `test_validation.py`：合法/非法 JSON、虚构引文、错位行号修复、名单外负责人回退、多负责人、日期状态、无日期时禁止 inferred、归并证据子集、超 30 字文本不被截断；
-- `test_providers.py`：Anthropic/OpenAI 请求形状、OpenAI 不发送 `temperature`、仅域名补 `/v1`、URL 归一、401/403/400/429/5xx/超时分类、Key 不出现在 repr/错误、重试退避与耗尽、build_provider；
+- `test_providers.py`：Anthropic/OpenAI 请求形状、OpenAI 不发送 `temperature`、仅域名补 `/v1`、URL 归一、401/403/400/429/5xx/超时分类、502 `Upstream access forbidden` 判为永久且不重试、Key 不出现在 repr/错误、重试退避与耗尽、build_provider；
 - `test_service.py`：单段抽取、分段 map→reduce 调用数、归并新增证据被拒、部分分段失败、超时重试、会议日期/地点从文字稿元数据自动识别（显式参数优先、矛盾值报错）、元数据缺失回退、输入/调用保护、demo 只接受内置样例；
 - `test_render.py`：Word 版式/表格样式/页眉演示标记/页码/证据附录/空区块/日文标签与字体/降级文档/纯文本/JSON/路径冲突，以及占用文件检测、自动改名候选与 `PermissionError` 中文化；
 - `test_cli.py`：demo 端到端、各参数/退出码、剪贴板注入、不可达真实端点的降级 Word 与退出码 2、输出被占用时提前报错不改旧文件、`--help` 隐私警示；

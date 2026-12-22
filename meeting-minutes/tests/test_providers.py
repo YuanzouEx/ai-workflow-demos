@@ -200,6 +200,34 @@ class ProviderTests(unittest.TestCase):
                 provider.complete(system="s", user="u")
         self.assertNotIn("sk-openai-secret", str(ctx.exception))
 
+    def test_upstream_access_forbidden_502_is_permanent_and_explained(self):
+        provider = OpenAICompatibleProvider(api_key="k", model="m", base_url="https://x/v1")
+        err = http_error(502, "Upstream access forbidden, please contact administrator")
+        with mock.patch(URLOPEN, side_effect=err):
+            with self.assertRaises(PermanentProviderError) as ctx:
+                provider.complete(system="s", user="u")
+        message = str(ctx.exception)
+        self.assertIn("上游访问被拒绝", message)
+        self.assertIn("API Key 已通过网关鉴权", message)
+        self.assertIn("其他模型", message)
+        self.assertIn("管理员", message)
+        # A permanent classification means the retry wrapper must not retry it.
+        attempts = []
+
+        def _always_forbidden(_req, timeout=None):
+            attempts.append(timeout)
+            raise http_error(502, "Upstream access forbidden, please contact administrator")
+
+        retry = RetryingProvider(
+            OpenAICompatibleProvider(api_key="k", model="m", base_url="https://x/v1"),
+            max_retries=3,
+            sleep=lambda _: None,
+        )
+        with mock.patch(URLOPEN, side_effect=_always_forbidden):
+            with self.assertRaises(PermanentProviderError):
+                retry.complete(system="s", user="u")
+        self.assertEqual(len(attempts), 1)
+
     def test_timeout_is_transient_and_network_error_permanent(self):
         provider = AnthropicProvider(api_key="k", model="m", timeout=2)
         with mock.patch(URLOPEN, side_effect=TimeoutError("timed out")):

@@ -72,6 +72,19 @@ def _urlopen_response(
     except urllib.error.HTTPError as exc:
         detail = _clip_detail(_extract_http_detail(exc), secrets)
         suffix = f"：{detail}" if detail else ""
+        detail_lower = detail.lower()
+        if exc.code == 502 and (
+            "upstream access forbidden" in detail_lower
+            or "contact administrator" in detail_lower
+        ):
+            # Some gateways wrap an upstream ACCOUNT/MODEL permission failure in
+            # a generic 502. Retrying the same request will not help, and the
+            # user's API key is not the problem (it already passed gateway auth).
+            raise PermanentProviderError(
+                f"模型网关的上游访问被拒绝（HTTP 502：{detail}）。"
+                "你的 API Key 已通过网关鉴权，但网关用于此模型的上游账号无权访问。"
+                "请换用网关控制台中显示可用的其他模型，或联系网关管理员检查该模型/分组的权限。"
+            ) from exc
         if exc.code == 429 or 500 <= exc.code <= 599:
             raise TransientProviderError(f"模型服务暂时不可用（HTTP {exc.code}）{suffix}") from exc
         if exc.code in (401, 403):
