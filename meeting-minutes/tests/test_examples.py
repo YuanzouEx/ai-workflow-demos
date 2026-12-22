@@ -27,6 +27,7 @@ class ExampleAndFixtureTests(unittest.TestCase):
             "sample_mixed_format.txt",
             "sample_zh_ja.txt",
             "sample_long.txt",
+            "sample_annual_festival_review.txt",
         ):
             with self.subTest(name=name):
                 path = EXAMPLES / name
