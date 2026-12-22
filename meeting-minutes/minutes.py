@@ -59,10 +59,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--output", "-o", required=True, metavar="DOCX", help="输出 Word 路径（.docx）")
     parser.add_argument("--title", help="会议标题；省略时用保守的首行规则或“会议纪要”")
-    parser.add_argument("--date", help="会议日期 YYYY-MM-DD，用于换算相对截止日期")
+    parser.add_argument(
+        "--date",
+        help="会议日期 YYYY-MM-DD，用于换算相对截止日期；省略时从“会议日期/会议时间：”等明确标注行识别",
+    )
     parser.add_argument("--attendees", help="与会人，逗号或顿号分隔；省略则从文字稿明确标签识别")
     parser.add_argument("--lang", choices=["zh", "ja"], default="zh", help="纪要输出语言，默认 zh")
-    parser.add_argument("--location", help="会议地点；省略显示“未提供”")
+    parser.add_argument(
+        "--location",
+        help="会议地点；省略时从“地点/会议地点：”等明确标注行识别，仍没有则显示“未提供”",
+    )
     parser.add_argument("--summary", metavar="PATH", help="同时输出确定性纯文本版到该路径")
     parser.add_argument("--json", dest="json_path", metavar="PATH", help="同时输出结构化 JSON 到该路径")
     parser.add_argument("--evidence", action="store_true", help="在 Word 末尾附加《原文依据对照》")

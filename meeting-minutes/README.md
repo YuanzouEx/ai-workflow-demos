@@ -45,7 +45,7 @@
 - 中文/日文（`--lang zh|ja`）输出；日本语用日文正式体及日文字体配置，证据引文始终保留原文。
 - 失败降级 Word + 明确退出码；只对超时 / HTTP 429 / 5xx 做最多 3 次额外重试（1s/2s/4s 退避）。
 - 输入大小与模型调用次数保护；真实 API Key 只从环境变量或 GUI 会话密码框读取，**绝不落盘**。
-- 112 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/样例夹具。
+- 122 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/样例夹具。
 
 ## 快速开始（Windows）
 
@@ -126,9 +126,10 @@ Anthropic 示例（PowerShell）：
 $env:MEETING_MINUTES_PROVIDER = "anthropic"
 $env:MEETING_MINUTES_MODEL = "claude-sonnet-4-5"   # 仅为示例：请换成你账号当前可用的模型 ID
 $env:ANTHROPIC_API_KEY = "<your-key>"
-python minutes.py --input examples/sample_meeting.txt --output out.docx --date 2026-12-15 `
-  --location "三楼第一会议室" --summary out.txt --json out.json
+python minutes.py --input examples/sample_meeting.txt --output out.docx --summary out.txt --json out.json
 ```
+
+`sample_meeting.txt` 里的“会议日期：2026-12-15”和“地点：三楼第一会议室”会被自动识别，不必重复传 `--date`/`--location`；显式传参仍然优先。
 
 OpenAI 兼容端点示例（以 DeepSeek 开放平台为例；这是兼容端点示例，不是本项目已验证的提供方）：
 
@@ -137,7 +138,7 @@ $env:MEETING_MINUTES_PROVIDER = "openai-compatible"
 $env:MEETING_MINUTES_MODEL = "deepseek-chat"
 $env:MEETING_MINUTES_BASE_URL = "https://api.deepseek.com/v1"
 $env:OPENAI_API_KEY = "<your-key>"
-python minutes.py --input examples/sample_meeting.txt --output out.docx --date 2026-12-15
+python minutes.py --input examples/sample_meeting.txt --output out.docx
 ```
 
 模型 ID 不写死在代码里；上面的模型名称只是配置示例，具体以你账号和控制台的可用模型为准。`--provider`、`--model`、`--base-url`、`--api-key` 可临时覆盖环境变量。**不建议**在命令行传 `--api-key`（会留在 shell 历史/进程列表）；优先用环境变量或 GUI 会话输入。
@@ -155,10 +156,10 @@ python minutes.py --clipboard --output minutes.docx
 | `--clipboard` | 从 Windows 剪贴板读取 Unicode 文本；其他平台明确报错 |
 | `--output DOCX`、`-o` | **必填**，`.docx` 输出路径 |
 | `--title` | 会议标题；省略时用保守首行规则，否则用“会议纪要”（日文“議事録”） |
-| `--date YYYY-MM-DD` | 会议日期，用于换算“下周三/明天”等相对截止日期；**省略时写“未提供”且不换算** |
+| `--date YYYY-MM-DD` | 会议日期，用于换算“下周三/明天”等相对截止日期。省略时从文字稿的“会议日期/会议时间/日期/日時：”等明确标注行识别完整年月日；仍没有则“未提供”且不换算；多个冲突值会报错 |
 | `--attendees "张三,李四"` | 与会人白名单，逗号/顿号分隔；省略时只从明确标签识别 |
 | `--lang zh|ja` | 纪要输出语言，默认 `zh`；证据引用仍保持原文 |
-| `--location` | 会议地点；省略显示“未提供” |
+| `--location` | 会议地点；省略时从“地点/会议地点/会場：”等明确标注行识别，仍没有则“未提供” |
 | `--summary PATH` | 同时输出确定性纯文本版 |
 | `--json PATH` | 同时输出结构化 JSON（含证据） |
 | `--evidence` | 在 Word 末尾追加《原文依据对照》附录（不是默认） |
@@ -173,12 +174,12 @@ python minutes.py --clipboard --output minutes.docx
 | `1` | 输入/配置/参数错误，或无法写文件；**不生成**输出文件 |
 | `2` | AI 整理失败：仍写出含完整原文的降级 Word，需人工处理 |
 
-### 标题、日期、与会人的确定性规则
+### 标题、日期、地点、与会人的确定性规则
 
 - **标题**：`--title` 优先。否则取首个非空行，当且仅当它长度 2–40、像标题、不是列表/元数据/说话人句、也不以句号/问号等结尾；否则用“会议纪要”。首行无论是否当标题都仍参与内容抽取。
-- **会议日期**：只认显式 `--date`。`--date` 缺失时会议日期显示“未提供”，相对时间不换算；模型若仍返回 inferred 日期，校验器会回退为“待确认（原文：…）”。给了日期后，“下周三前”等会换算成 `YYYY-MM-DD` 并显示“（推定）”后缀；完整明确的日期显示为原日期。
+- **会议日期**：显式 `--date` 优先。未传时只从文字稿中带明确标签的行读取完整年月日（如“会议日期：2026-12-22”“会议时间：2026年12月22日 14:00—15:20”“日時：2026年12月18日”），找到后在封面标“（从文字稿识别）”，并把它作为相对日期的换算锚点；**不会扫描对话正文里的活动日期**。如果多处标注互相矛盾会报错并要求显式指定日期。确实找不到日期时显示“未提供”，相对时间不换算，模型若仍返回 inferred 日期，校验器会回退为“待确认（原文：…）”。有日期后，“下周三前”等会换算成 `YYYY-MM-DD` 并显示“（推定）”后缀；完整明确的日期显示为原日期。
 - **与会人**：显式 `--attendees` 是权威名单。省略时只从 `参会人：` 等名单行或 `姓名：` 说话人标签提取，并在封面标“（从文字稿识别）”；不会从正文叙述里猜名字。名单里的姓名是唯一允许的 owner 来源；名单为空时任何 owner 都只能是“待定”。
-- **地点**：只来自 `--location`（演示模式使用预置地点）；不会从文字稿猜测。
+- **地点**：显式 `--location` 优先；省略时从“地点：”“会议地点：”“会場：”等明确标注行读取，并标“（从文字稿识别）”；不会从对话正文猜地点，多处标注矛盾会报错要求显式指定。仍找不到则显示“未提供”（演示模式使用预置地点）。
 
 ## 输出产物
 
@@ -233,7 +234,7 @@ python minutes.py --clipboard --output minutes.docx
 | --- | --- |
 | 每条必须有引文；引文必须逐字来自该行（容忍空白差异与唯一匹配的错位行号） | `meeting_minutes/validation.py` |
 | 负责人必须在白名单；名单外姓名自动回退“待定（冲突）”并生成说明 | `validation.py::_owner` |
-| 未给会议日期时，不允许 inferred 具体日期 | `validation.py::_due` |
+| 会议日期/地点：显式参数优先；否则只解析明确标注的元数据行，冲突则报错；仍无日期时不允许 inferred 具体日期 | `text_utils.py::extract_meeting_date/extract_location`、`service.py`、`validation.py::_due` |
 | 归并阶段不得新增候选之外的 evidence | `validation.py` + `service.py` 传入 `allowed_evidence` |
 | ≤30/20/40 字、≤8 条是软目标，不截断、不删信息 | `prompts.py`；校验/渲染不做长度截断 |
 | 超 4,000 字按说话轮次切段 + 尾行重叠 + 说话人边界回溯 | `chunking.py` |
@@ -324,18 +325,18 @@ meeting-minutes/
 python -m unittest discover -s tests -t . -v
 ```
 
-当前结果：**112 tests OK**（Python 3.12，Windows，无网络调用）。
+当前结果：**122 tests OK**（Python 3.12，Windows，无网络调用）。
 
 覆盖重点：
 
-- `test_text_utils.py` / `test_chunking.py`：标题/日期/名单/与会人启发式；长稿覆盖、重叠、说话人边界、单超长行窗口；
+- `test_text_utils.py` / `test_chunking.py`：标题/日期/名单/与会人启发式，会议日期/地点的元数据行解析与冲突报错；长稿覆盖、重叠、说话人边界、单超长行窗口；
 - `test_validation.py`：合法/非法 JSON、虚构引文、错位行号修复、名单外负责人回退、多负责人、日期状态、无日期时禁止 inferred、归并证据子集、超 30 字文本不被截断；
 - `test_providers.py`：Anthropic/OpenAI 请求形状、URL 归一、401/403/400/429/5xx/超时分类、Key 不出现在 repr/错误、重试退避与耗尽、build_provider；
-- `test_service.py`：单段抽取、分段 map→reduce 调用数、归并新增证据被拒、部分分段失败、超时重试、元数据缺失回退、输入/调用保护、demo 只接受内置样例；
+- `test_service.py`：单段抽取、分段 map→reduce 调用数、归并新增证据被拒、部分分段失败、超时重试、会议日期/地点从文字稿元数据自动识别（显式参数优先、矛盾值报错）、元数据缺失回退、输入/调用保护、demo 只接受内置样例；
 - `test_render.py`：Word 版式/表格样式/页眉演示标记/页码/证据附录/空区块/日文标签与字体/降级文档/纯文本/JSON/路径冲突；
 - `test_cli.py`：demo 端到端、各参数/退出码、剪贴板注入、不可达真实端点的降级 Word 与退出码 2、`--help` 隐私警示；
-- `test_gui_smoke.py`：真实 Tk 窗口创建、未配置提示与两个动作、输入只计数不联网、空输入原位提示、演示模式锁定/恢复草稿/生成三件产物、使用注入 fake 后端的真实模式处理器、设置与 Key 不落盘；
-- `test_examples.py`：四份样例特征（混排、中日、4,462 字长稿）、demo 响应合法性、日语手写夹具、长稿真的触发默认分段、已提交演示产物带标记；
+- `test_gui_smoke.py`：真实 Tk 窗口创建、未配置提示与两个动作、输入只计数不联网、空输入原位提示、演示模式锁定/恢复草稿/生成三件产物、使用注入 fake 后端的真实模式处理器、日期/地点字段留空时从文字稿元数据回填到成品、设置与 Key 不落盘；
+- `test_examples.py`：五份样例特征（混排、中日、4,462 字长稿、年货节手动测试稿）、demo 响应合法性、日语手写夹具、长稿真的触发默认分段、已提交演示产物带标记；
 - `test_config.py`：环境变量、数值校验、校验信息、GUI 设置不含 Key；
 - `test_gui_smoke.py` 在无桌面会话时会自动 skip；当前 Windows 桌面实跑通过。
 

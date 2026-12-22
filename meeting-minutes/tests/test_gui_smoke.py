@@ -17,7 +17,7 @@ except Exception:  # pragma: no cover
 from docx import Document
 
 from meeting_minutes.gui import MinutesApp
-from tests.helpers import ScriptedProvider
+from tests.helpers import ScriptedProvider, raw_json
 from tests.test_service import TEXT, valid_single_raw
 
 
@@ -203,6 +203,54 @@ class GuiSmokeTests(unittest.TestCase):
         self.assertNotIn("演示模式", full)
         self.assertIn("周五发版", full)
         self.assertIn("完成报告", full)
+
+    def test_blank_date_and_location_fields_are_filled_from_explicit_transcript_metadata(self):
+        text = (
+            "数据评审会\n"
+            "会议日期：2026-12-22\n"
+            "地点：公司三楼大会议室\n"
+            "张三：我明天前发接口清单。"
+        )
+        raw = raw_json(
+            todos=[
+                {
+                    "task": "发接口清单",
+                    "owner": "张三",
+                    "owner_status": "confirmed",
+                    "owner_note": None,
+                    "due_date": "2026-12-23",
+                    "due_status": "inferred",
+                    "due_source_text": "明天前",
+                    "due_note": None,
+                    "evidence": [{"line": 4, "quote": "我明天前发接口清单"}],
+                }
+            ]
+        )
+        provider = ScriptedProvider([raw])
+        env = self._env(
+            MEETING_MINUTES_PROVIDER="anthropic",
+            MEETING_MINUTES_MODEL="fake-model",
+            ANTHROPIC_API_KEY="fake-key",
+        )
+        app = self._app(env=env, provider_factory=lambda _cfg: provider)
+        app.text.insert("1.0", text)
+        # This is the user-visible bug path: GUI fields are intentionally left blank.
+        self.assertEqual(app.date_var.get(), "")
+        self.assertEqual(app.location_var.get(), "")
+        out = self.tmp / "metadata_from_transcript.docx"
+        app.output_var.set(str(out))
+        app.generate_button.invoke()
+        self._wait_generation(app)
+        self.assertEqual(len(provider.calls), 1)
+        self.assertTrue(out.exists())
+        doc = Document(str(out))
+        texts = [p.text for p in doc.paragraphs]
+        self.assertIn("会议日期：2026-12-22（从文字稿识别）", texts)
+        self.assertIn("地点：公司三楼大会议室（从文字稿识别）", texts)
+        rows = [[c.text for c in row.cells] for row in doc.tables[0].rows[1:]]
+        self.assertEqual(rows[0][2:], ["张三", "2026-12-23（推定）", "未开始"])
+        self.assertEqual(app.date_var.get(), "")
+        self.assertEqual(app.location_var.get(), "")
 
     def test_settings_are_applied_in_memory_and_key_never_saved(self):
         app = self._app()

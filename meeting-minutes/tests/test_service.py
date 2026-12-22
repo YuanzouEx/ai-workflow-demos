@@ -123,6 +123,87 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("日语", provider.calls[0]["system"])
         self.assertEqual(outcome.data.counts()["todos"], 0)
 
+    def test_meeting_date_and_location_are_read_from_explicit_transcript_metadata(self):
+        text = (
+            "数据评审会\n"
+            "会议日期：2026-12-22\n"
+            "地点：公司三楼大会议室\n"
+            "张三：我明天前发接口清单。"
+        )
+        raw = raw_json(
+            todos=[
+                {
+                    "task": "发接口清单",
+                    "owner": "张三",
+                    "owner_status": "confirmed",
+                    "owner_note": None,
+                    "due_date": "2026-12-23",
+                    "due_status": "inferred",
+                    "due_source_text": "明天前",
+                    "due_note": None,
+                    "evidence": [{"line": 4, "quote": "我明天前发接口清单"}],
+                }
+            ]
+        )
+        provider = ScriptedProvider([raw])
+        outcome = MinutesService(provider).generate(GenerationRequest(text=text))
+        self.assertEqual(outcome.meta.meeting_date, date(2026, 12, 22))
+        self.assertEqual(outcome.meta.meeting_date_source, "transcript")
+        self.assertEqual(outcome.meta.location, "公司三楼大会议室")
+        self.assertEqual(outcome.meta.location_source, "transcript")
+        self.assertEqual(
+            outcome.meta.meeting_date_display(), "2026-12-22（从文字稿识别）"
+        )
+        self.assertEqual(
+            outcome.meta.location_display(), "公司三楼大会议室（从文字稿识别）"
+        )
+        # The extracted date is now a real anchor, so a relative deadline is allowed.
+        self.assertEqual(outcome.data.todos[0].due_date, "2026-12-23")
+        self.assertEqual(outcome.data.todos[0].due_status, "inferred")
+        self.assertIn("2026-12-22（星期二）", provider.calls[0]["user"])
+        payload = outcome.to_json_dict()
+        self.assertEqual(payload["meeting"]["meeting_date"], "2026-12-22")
+        self.assertEqual(payload["meeting"]["meeting_date_source"], "transcript")
+        self.assertEqual(payload["meeting"]["location"], "公司三楼大会议室")
+        self.assertEqual(payload["meeting"]["location_source"], "transcript")
+
+    def test_explicit_cli_values_override_transcript_metadata(self):
+        text = (
+            "数据评审会\n"
+            "会议日期：2026-12-22\n"
+            "地点：公司三楼大会议室\n"
+            "张三：我明天前发接口清单。"
+        )
+        provider = ScriptedProvider([raw_json()])
+        outcome = MinutesService(provider).generate(
+            GenerationRequest(
+                text=text,
+                meeting_date=date(2027, 1, 5),
+                location="线上会议",
+            )
+        )
+        self.assertEqual(outcome.meta.meeting_date, date(2027, 1, 5))
+        self.assertEqual(outcome.meta.meeting_date_source, "provided")
+        self.assertEqual(outcome.meta.location, "线上会议")
+        self.assertEqual(outcome.meta.location_source, "provided")
+        self.assertEqual(outcome.meta.meeting_date_display(), "2027-01-05")
+        self.assertEqual(outcome.meta.location_display(), "线上会议")
+        self.assertIn("2027-01-05（星期二）", provider.calls[0]["user"])
+
+    def test_conflicting_transcript_metadata_fails_before_model_call(self):
+        text = (
+            "数据评审会\n"
+            "会议日期：2026-12-22\n"
+            "会议时间：2026年12月23日 09:00\n"
+            "地点：公司三楼大会议室\n"
+            "张三：我明天前发接口清单。"
+        )
+        provider = ScriptedProvider([])
+        with self.assertRaises(InputError) as ctx:
+            MinutesService(provider).generate(GenerationRequest(text=text))
+        self.assertIn("--date", str(ctx.exception))
+        self.assertEqual(provider.calls, [])
+
     def test_no_meeting_date_leaves_relative_due_unresolved(self):
         raw = raw_json(
             todos=[
@@ -315,6 +396,8 @@ class DemoServiceTests(unittest.TestCase):
         self.assertEqual(outcome.meta.location, DEMO_LOCATION)
         self.assertEqual(outcome.meta.attendees, DEMO_ATTENDEES)
         self.assertEqual(outcome.meta.attendee_source, "transcript")
+        self.assertEqual(outcome.meta.meeting_date_source, "preset")
+        self.assertEqual(outcome.meta.location_source, "preset")
         self.assertEqual(outcome.counts(), {
             "discussion": 6,
             "decisions": 4,

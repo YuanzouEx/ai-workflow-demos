@@ -268,6 +268,8 @@ class PlainAndJsonTests(unittest.TestCase):
         self.assertEqual(payload["language"], "zh")
         self.assertEqual(payload["generated_at"], "2026-12-22T17:00:00+08:00")
         self.assertEqual(payload["meeting"]["attendee_source"], "transcript")
+        self.assertEqual(payload["meeting"]["meeting_date_source"], "preset")
+        self.assertEqual(payload["meeting"]["location_source"], "preset")
         self.assertEqual(payload["planned_model_calls"], 1)
         self.assertEqual(len(payload["discussion_items"]), 6)
         self.assertEqual(len(payload["decisions"]), 4)

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-22T17:35:46+08:00",
+  "generated_at": "2026-12-22T19:59:13+08:00",
   "demo": true,
   "language": "zh",
   "meeting": {
@@ -13,7 +13,9 @@
       "周宁",
       "许安"
     ],
-    "attendee_source": "transcript"
+    "attendee_source": "transcript",
+    "meeting_date_source": "provided",
+    "location_source": "provided"
   },
   "chunk_count": 1,
   "planned_model_calls": 1,

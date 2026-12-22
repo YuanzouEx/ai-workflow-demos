@@ -454,8 +454,10 @@ class MinutesApp:
         col_date.pack(side="left", fill="x", expand=True, padx=(0, 5))
         col_loc = tk.Frame(row2, bg=CARD)
         col_loc.pack(side="left", fill="x", expand=True, padx=(5, 0))
-        self.date_entry = self._field(col_date, "会议日期", self.date_var, "YYYY-MM-DD")
-        self.location_entry = self._field(col_loc, "地点", self.location_var)
+        self.date_entry = self._field(
+            col_date, "会议日期", self.date_var, "留空识别 · YYYY-MM-DD"
+        )
+        self.location_entry = self._field(col_loc, "地点", self.location_var, "留空识别")
 
         self.attendees_entry = self._field(
             right_inner, "与会人员", self.attendees_var, "逗号分隔；留空从文字稿识别"

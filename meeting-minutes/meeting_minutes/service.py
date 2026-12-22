@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from .chunking import Chunk, plan_chunks
@@ -26,6 +26,8 @@ from .providers import ModelProvider
 from .text_utils import (
     derive_title,
     extract_attendees,
+    extract_location,
+    extract_meeting_date,
     normalize_transcript,
     split_lines,
 )
@@ -50,6 +52,8 @@ class MeetingMetadata:
     location: str | None
     attendees: list[str]
     attendee_source: str  # provided | transcript | none
+    meeting_date_source: str  # provided | transcript | preset | none
+    location_source: str  # provided | transcript | preset | none
     language: str
     generated_at: datetime
 
@@ -62,12 +66,19 @@ class MeetingMetadata:
         return names
 
     def location_display(self) -> str:
-        return self.location or tr(self.language, "missing_value")
+        if not self.location:
+            return tr(self.language, "missing_value")
+        if self.location_source == "transcript":
+            return self.location + tr(self.language, "transcript_source_suffix")
+        return self.location
 
     def meeting_date_display(self) -> str:
-        return self.meeting_date.isoformat() if self.meeting_date else tr(
-            self.language, "missing_value"
-        )
+        if not self.meeting_date:
+            return tr(self.language, "missing_value")
+        text = self.meeting_date.isoformat()
+        if self.meeting_date_source == "transcript":
+            text += tr(self.language, "transcript_source_suffix")
+        return text
 
     def generated_at_display(self) -> str:
         return self.generated_at.strftime("%Y-%m-%d %H:%M")
@@ -79,6 +90,8 @@ class MeetingMetadata:
             "location": self.location,
             "attendees": list(self.attendees),
             "attendee_source": self.attendee_source,
+            "meeting_date_source": self.meeting_date_source,
+            "location_source": self.location_source,
             "language": self.language,
             "generated_at": self.generated_at.isoformat(timespec="seconds"),
         }
@@ -110,6 +123,8 @@ class GenerationOutcome:
                 "location": self.meta.location,
                 "attendees": list(self.meta.attendees),
                 "attendee_source": self.meta.attendee_source,
+                "meeting_date_source": self.meta.meeting_date_source,
+                "location_source": self.meta.location_source,
             },
             "chunk_count": self.chunk_count,
             "planned_model_calls": self.planned_model_calls,
@@ -140,11 +155,17 @@ class MinutesService:
         now = now.replace(microsecond=0)
 
         meeting_date = request.meeting_date
+        meeting_date_source = "provided" if meeting_date is not None else "none"
         location = (request.location or "").strip() or None
+        location_source = "provided" if location is not None else "none"
         provided = [str(n).strip() for n in (request.attendees or []) if str(n).strip()]
         if demo:
-            meeting_date = DEMO_MEETING_DATE if meeting_date is None else meeting_date
-            location = DEMO_LOCATION if location is None else location
+            if meeting_date is None:
+                meeting_date = DEMO_MEETING_DATE
+                meeting_date_source = "preset"
+            if location is None:
+                location = DEMO_LOCATION
+                location_source = "preset"
             if meeting_date != DEMO_MEETING_DATE:
                 raise InputError(
                     "演示模式使用预置样例与预置日期 2026-12-15；如需其他日期请改用真实模型模式。"
@@ -157,6 +178,19 @@ class MinutesService:
                 raise InputError(
                     "演示模式的预置响应只对应内置样例的与会人名单；如需其他名单请改用真实模型模式。"
                 )
+        else:
+            # Explicit CLI/GUI values always win. Otherwise read ONLY clearly
+            # labelled metadata lines from the transcript; never guess from prose.
+            if meeting_date is None:
+                detected_date = extract_meeting_date(text)
+                if detected_date is not None:
+                    meeting_date = detected_date
+                    meeting_date_source = "transcript"
+            if location is None:
+                detected_location = extract_location(text)
+                if detected_location is not None:
+                    location = detected_location
+                    location_source = "transcript"
 
         title = derive_title(text, request.title, request.language)
         if provided:
@@ -171,6 +205,8 @@ class MinutesService:
             location=location,
             attendees=attendees,
             attendee_source=source,
+            meeting_date_source=meeting_date_source,
+            location_source=location_source,
             language=request.language,
             generated_at=now,
         )

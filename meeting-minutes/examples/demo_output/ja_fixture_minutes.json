@@ -12,7 +12,9 @@
       "佐藤",
       "高桥"
     ],
-    "attendee_source": "transcript"
+    "attendee_source": "transcript",
+    "meeting_date_source": "provided",
+    "location_source": "none"
   },
   "chunk_count": 1,
   "planned_model_calls": 1,

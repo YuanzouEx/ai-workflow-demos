@@ -11,6 +11,8 @@ from meeting_minutes.errors import InputError
 from meeting_minutes.text_utils import (
     derive_title,
     extract_attendees,
+    extract_location,
+    extract_meeting_date,
     is_probable_speaker_line,
     normalize_transcript,
     parse_meeting_date,
@@ -74,6 +76,71 @@ class TextUtilsTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(InputError):
                     parse_meeting_date(bad)
+
+    def test_extract_meeting_date_from_explicit_metadata_lines(self):
+        examples = [
+            "会议日期：2026-12-15",
+            "会议日期：2026/12/15",
+            "会议日期：2026.12.15",
+            "日期：2026年12月15日",
+            "会议时间：2026年12月22日 14:00—15:20",
+            "会议时间：2026-12-22 09:30",
+            "日時：2026年12月18日（金）14:00〜15:00",
+            "開催日：2026/12/18",
+        ]
+        for line in examples:
+            with self.subTest(line=line):
+                text = f"一些会议标题\n{line}\n张三：正文。"
+                expected = (12, 18) if "18" in line else ((12, 22) if "22" in line else (12, 15))
+                self.assertEqual(
+                    extract_meeting_date(text), date(2026, expected[0], expected[1])
+                )
+
+    def test_extract_meeting_date_ignores_prose_and_time_only(self):
+        self.assertIsNone(extract_meeting_date("林嘉怡：活动上线时间定在2027年1月10日。"))
+        self.assertIsNone(extract_meeting_date("会议时间：下午两点到四点"))
+        self.assertIsNone(extract_meeting_date("会议日期：2026年13月40日"))
+        self.assertIsNone(extract_meeting_date(""))
+        # Duplicate identical metadata dates are fine.
+        self.assertEqual(
+            extract_meeting_date("会议日期：2026-12-15\n会议时间：2026-12-15 14:00"),
+            date(2026, 12, 15),
+        )
+
+    def test_extract_meeting_date_conflict_requires_explicit_override(self):
+        text = "会议日期：2026-12-15\n会议时间：2026年12月16日 09:00\n张三：正文。"
+        with self.assertRaises(InputError) as ctx:
+            extract_meeting_date(text)
+        self.assertIn("--date", str(ctx.exception))
+
+    def test_extract_location_from_explicit_metadata_lines(self):
+        cases = {
+            "地点：公司三楼大会议室": "公司三楼大会议室",
+            "会议地点：三楼第一会议室。": "三楼第一会议室",
+            "会場：東京オフィス": "東京オフィス",
+            "開催場所：大阪オフィス（会議室A）": "大阪オフィス（会議室A）",
+            "会议地点：线上 / 腾讯会议": "线上 / 腾讯会议",
+        }
+        for line, expected in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(extract_location(f"{line}\n张三：正文。"), expected)
+        self.assertIsNone(extract_location("林嘉怡：地点改到公司三楼大会议室。"))
+        self.assertIsNone(extract_location("地点：\n"))
+
+    def test_extract_location_conflict_requires_explicit_override(self):
+        text = "地点：三楼第一会议室\n会议地点：五楼报告厅\n张三：正文。"
+        with self.assertRaises(InputError) as ctx:
+            extract_location(text)
+        self.assertIn("--location", str(ctx.exception))
+
+    def test_manual_transcript_metadata_is_recognized(self):
+        text = (
+            Path(__file__).resolve().parents[1]
+            / "examples"
+            / "sample_annual_festival_review.txt"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(extract_meeting_date(text), date(2026, 12, 22))
+        self.assertEqual(extract_location(text), "公司三楼大会议室")
 
 
 if __name__ == "__main__":
