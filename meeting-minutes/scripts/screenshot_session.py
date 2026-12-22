@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from meeting_minutes.gui import MinutesApp, _enable_windows_dpi_awareness  # noqa: E402
+from meeting_minutes.secrets import MemorySecretStore  # noqa: E402
 
 
 def main() -> int:
@@ -37,7 +38,12 @@ def main() -> int:
     env.pop("MEETING_MINUTES_BASE_URL", None)
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "MEETING_MINUTES_API_KEY"):
         env.pop(key, None)
-    app = MinutesApp(root, env=env, settings_path=Path(tmp.name) / "MeetingMinutes" / "settings.json")
+    app = MinutesApp(
+        root,
+        env=env,
+        settings_path=Path(tmp.name) / "MeetingMinutes" / "settings.json",
+        secret_store=MemorySecretStore(),
+    )
     if args.state == "demo_result":
         app.enter_demo_mode()
         out_dir = ROOT / "examples" / "demo_output"

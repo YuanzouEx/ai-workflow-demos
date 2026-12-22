@@ -17,7 +17,8 @@ except Exception:  # pragma: no cover
 
 from docx import Document
 
-from meeting_minutes.gui import MinutesApp
+from meeting_minutes.gui import MinutesApp, _SettingsDialog
+from meeting_minutes.secrets import MemorySecretStore
 from tests.helpers import ScriptedProvider, raw_json
 from tests.test_service import TEXT, valid_single_raw
 
@@ -61,12 +62,13 @@ class GuiSmokeTests(unittest.TestCase):
         env.update(extra)
         return env
 
-    def _app(self, *, env=None, provider_factory=None):
+    def _app(self, *, env=None, provider_factory=None, secret_store=None):
         return MinutesApp(
             self.root,
             env=self._env() if env is None else env,
             settings_path=self.tmp / "MeetingMinutes" / "settings.json",
             provider_factory=provider_factory,
+            secret_store=secret_store if secret_store is not None else MemorySecretStore(),
         )
 
     def _wait_generation(self, app, timeout=15.0):
@@ -279,8 +281,9 @@ class GuiSmokeTests(unittest.TestCase):
         self.assertIn("年度总结纪要_2.docx", status)
         self.assertEqual(app.provider_status_label.cget("text"), "演示模式｜非真实 AI")
 
-    def test_settings_are_applied_in_memory_and_key_never_saved(self):
-        app = self._app()
+    def test_settings_remember_key_in_secret_store_and_never_in_settings_file(self):
+        store = MemorySecretStore()
+        app = self._app(secret_store=store)
         app.apply_settings_from_dialog(
             "anthropic", "claude-test", "", "session-only-secret-123"
         )
@@ -294,8 +297,51 @@ class GuiSmokeTests(unittest.TestCase):
         self.assertNotIn("session-only-secret-123", raw)
         self.assertNotIn("api_key", raw)
         self.assertEqual(app._session_key, "session-only-secret-123")
+        self.assertEqual(store.get("anthropic"), "session-only-secret-123")
+        self.assertTrue(app._secret_key_persisted)
+        self.assertIn("Windows 凭据管理器", app.status_label.cget("text"))
         # A different provider does not reuse the Anthropic session key.
         self.assertIsNone(app._session_key_for("openai-compatible"))
+
+    def test_remembered_key_survives_restart_and_unchecking_deletes_it(self):
+        store = MemorySecretStore()
+        app = self._app(secret_store=store)
+        app.apply_settings_from_dialog(
+            "anthropic", "claude-test", "", "remembered-secret-456", remember_key=True
+        )
+        self.root.destroy()
+        self.root = tk.Tk()
+        self.root.withdraw()
+        app2 = self._app(secret_store=store)
+        # No API key was typed in this new window; it came from the secure store.
+        self.assertEqual(app2._session_key, "remembered-secret-456")
+        self.assertEqual(app2._session_key_provider, "anthropic")
+        self.assertTrue(app2._secret_key_persisted)
+        self.assertEqual(app2.provider_status_label.cget("text"), "已配置：Anthropic · claude-test")
+        self.assertEqual(app2.notice_frame.grid_info(), {})
+        self.assertEqual(app2._effective_config().api_key, "remembered-secret-456")
+        # Unchecking "remember" removes the stored key but keeps this session usable.
+        app2.apply_settings_from_dialog(
+            "anthropic", "claude-test", "", "", remember_key=False
+        )
+        self.assertIsNone(store.get("anthropic"))
+        self.assertFalse(app2._secret_key_persisted)
+        self.assertEqual(app2._session_key_for("anthropic"), "remembered-secret-456")
+        self.root.destroy()
+        self.root = tk.Tk()
+        self.root.withdraw()
+        app3 = self._app(secret_store=store)
+        self.assertIsNone(app3._session_key)
+        self.assertEqual(app3.provider_status_label.cget("text"), "未配置模型 API")
+
+    def test_settings_dialog_defaults_to_remembering_key_securely(self):
+        app = self._app()
+        dialog = _SettingsDialog(app)
+        self.root.update()
+        self.assertTrue(dialog.remember_var.get())
+        self.assertIn("凭据管理器", dialog.remember_key_check.cget("text"))
+        self.assertIn("不写入", dialog.winfo_children()[0].winfo_children()[1].cget("text"))
+        dialog.destroy()
 
 
 if __name__ == "__main__":

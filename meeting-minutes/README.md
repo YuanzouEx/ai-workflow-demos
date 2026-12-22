@@ -46,8 +46,8 @@
 - 失败降级 Word + 明确退出码；只对超时 / HTTP 429 / 5xx 做最多 3 次额外重试（1s/2s/4s 退避）。
 - **OpenAI 兼容适配层不强制发送 `temperature`（默认也不发 `max_tokens`）**，兼容 GPT‑6.1 Sol 等只接受默认温度的推理模型；Base URL 只填域名时自动补 `/v1` 再拼 `/chat/completions`。
 - 输出文件被 Word/WPS 等程序占用时：GUI 在调用模型前自动改存为同目录的 `_2.docx` 等可用文件名并提示；CLI 提前报错提示关闭占用程序或更换 `--output`，不会抛出“未预期错误”。
-- 输入大小与模型调用次数保护；真实 API Key 只从环境变量或 GUI 会话密码框读取，**绝不落盘**。
-- 129 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/样例夹具。
+- 输入大小与模型调用次数保护；GUI 的 API Key 默认保存到 **Windows 凭据管理器**（可取消勾选改为仅本次会话），**绝不写入 settings.json、日志或输出文件**。
+- 136 个 `unittest` 测试（无网络依赖）覆盖文本/分块/配置/校验/提供方/重试/服务编排/渲染/CLI/GUI 冒烟/凭据存储/样例夹具。
 
 ## 快速开始（Windows）
 
@@ -102,8 +102,8 @@ python minutes.py --demo --input examples/sample_meeting.txt `
 
 - 提供方：`Anthropic` / `OpenAI 兼容端点` / `演示模式（仅内置样例，非真实 AI）`。
 - 模型 ID、Base URL（OpenAI 兼容必填；只填域名会自动补 `/v1`；Anthropic 可留空使用 `https://api.anthropic.com`）。
-- API Key：密码掩码输入，**仅保存在本次会话内存**；关闭窗口即失效。留空则使用环境变量或此前同一提供方的会话密钥。
-- 非敏感设置保存到 `%APPDATA%\MeetingMinutes\settings.json`（Windows）；配置文件绝不包含 API Key。
+- API Key：密码掩码输入，默认勾选 **“记住 API Key（Windows 凭据管理器；下次启动无需重输）”**。保存后，Key 作为 Windows 通用凭据存于当前 Windows 用户下（目标名 `MeetingMinutes:api-key:<provider>`），重启 GUI 会自动读取并直接显示“已配置”；**不写入 settings.json、日志、文档或任何普通文本文件**。取消勾选并保存会删除已记住的 Key（本次会话内存里仍可用，下次启动不加载）。
+- Key 输入框留空时：优先复用该提供方已记住的凭据；没有则使用环境变量或本次会话已有密钥。非敏感设置仍保存到 `%APPDATA%\MeetingMinutes\settings.json`，其中只有 `version/provider/model/base_url`，绝不包含 API Key。
 
 ### CLI / 环境变量
 
@@ -254,7 +254,7 @@ python minutes.py --clipboard --output minutes.docx
 
 - **真实模式会把文字稿全文发送给你配置的第三方模型提供方**（Anthropic 或你所配置的 OpenAI 兼容端点）。v1 不自动脱敏。不要输入你无权发送给该提供方的涉密/个人敏感内容。
 - 本工具自身不记录文字稿日志，不写数据库；除你显式要求的 Word、TXT、JSON 文件外不落盘中间材料。
-- API Key：环境变量或 GUI 本次会话内存；不写入配置文件、日志、输出或错误信息（HTTP 错误详情中若包含 Key 会被擦除）。
+- API Key：环境变量、GUI 本次会话内存，或默认由 GUI 通过标准库 `ctypes` 保存到 **Windows 凭据管理器**的通用凭据（仅当前 Windows 用户可读；目标名 `MeetingMinutes:api-key:anthropic` / `MeetingMinutes:api-key:openai-compatible`）。可用对话框取消“记住 API Key”后保存来删除，也可在 Windows 控制面板的凭据管理器中手动移除；不会写入 `settings.json`、日志、输出或错误信息（HTTP 错误详情中若包含 Key 会被擦除）。
 - GUI 非敏感设置写入 `%APPDATA%\MeetingMinutes\settings.json`，其中只有 `version/provider/model/base_url`。
 - 演示模式完全离线。
 
@@ -314,6 +314,7 @@ meeting-minutes/
 │  ├─ render_text.py              # 纯文本与 JSON
 │  ├─ outputs.py                  # 产物路径与写出
 │  ├─ clipboard.py                # Windows Unicode 剪贴板（ctypes）
+│  ├─ secrets.py                  # API Key 安全持久化（Windows 凭据管理器 ctypes）
 │  ├─ text_utils.py               # 归一化、名单/标题/日期规则
 │  ├─ i18n.py                     # zh/ja 标签
 │  ├─ demo_data.py + data/demo_response.json   # 内置演示样例与预置响应
@@ -338,7 +339,7 @@ meeting-minutes/
 python -m unittest discover -s tests -t . -v
 ```
 
-当前结果：**129 tests OK**（Python 3.12，Windows，无网络调用）。
+当前结果：**136 tests OK**（Python 3.12，Windows，无网络调用）。
 
 覆盖重点：
 
@@ -348,7 +349,8 @@ python -m unittest discover -s tests -t . -v
 - `test_service.py`：单段抽取、分段 map→reduce 调用数、归并新增证据被拒、部分分段失败、超时重试、会议日期/地点从文字稿元数据自动识别（显式参数优先、矛盾值报错）、元数据缺失回退、输入/调用保护、demo 只接受内置样例；
 - `test_render.py`：Word 版式/表格样式/页眉演示标记/页码/证据附录/空区块/日文标签与字体/降级文档/纯文本/JSON/路径冲突，以及占用文件检测、自动改名候选与 `PermissionError` 中文化；
 - `test_cli.py`：demo 端到端、各参数/退出码、剪贴板注入、不可达真实端点的降级 Word 与退出码 2、输出被占用时提前报错不改旧文件、`--help` 隐私警示；
-- `test_gui_smoke.py`：真实 Tk 窗口创建、未配置提示与两个动作、输入只计数不联网、空输入原位提示、演示模式锁定/恢复草稿/生成三件产物、使用注入 fake 后端的真实模式处理器、日期/地点字段留空时从文字稿元数据回填到成品、输出被占用时自动改存 `_2.docx` 并提示、设置与 Key 不落盘；
+- `test_gui_smoke.py`：真实 Tk 窗口创建、未配置提示与两个动作、输入只计数不联网、空输入原位提示、演示模式锁定/恢复草稿/生成三件产物、使用注入 fake 后端的真实模式处理器、日期/地点字段留空时从文字稿元数据回填到成品、输出被占用时自动改存 `_2.docx` 并提示、设置文件不含 Key、重启后自动复用已记住 Key、取消“记住”会删除；
+- `test_secrets.py`：内存凭据存储的隔离/删除；Windows Credential Manager 真实读写/覆盖/删除/多提供方隔离（使用随机临时命名空间，不碰真实 Key）；
 - `test_examples.py`：五份样例特征（混排、中日、4,462 字长稿、年货节手动测试稿）、demo 响应合法性、日语手写夹具、长稿真的触发默认分段、已提交演示产物带标记；
 - `test_config.py`：环境变量、数值校验、校验信息、GUI 设置不含 Key；
 - `test_gui_smoke.py` 在无桌面会话时会自动 skip；当前 Windows 桌面实跑通过。

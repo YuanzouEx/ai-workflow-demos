@@ -48,6 +48,7 @@ from .outputs import (
 )
 from .providers import DemoProvider, ModelProvider, build_provider
 from .render_docx import render_failure_docx
+from .secrets import SecretStore, SecretStoreError, create_secret_store
 from .service import GenerationOutcome, GenerationRequest, MinutesService
 from .text_utils import (
     normalize_transcript,
@@ -136,11 +137,13 @@ class MinutesApp:
         env: Mapping[str, str] | None = None,
         settings_path: Path | None = None,
         provider_factory: Callable[[RuntimeConfig], ModelProvider] | None = None,
+        secret_store: SecretStore | None = None,
     ) -> None:
         self.root = root
         self.env = dict(os.environ if env is None else env)
         self.settings_path = Path(settings_path) if settings_path is not None else None
         self._provider_factory = provider_factory or build_provider
+        self._secret_store: SecretStore = secret_store or create_secret_store()
 
         loaded = load_gui_settings(self.env, self.settings_path)
         if loaded.provider == PROVIDER_DEMO:
@@ -151,6 +154,18 @@ class MinutesApp:
         self.settings = loaded
         self._session_key: str | None = None
         self._session_key_provider: str | None = None
+        self._secret_store_error: str | None = None
+        self._secret_key_persisted: bool = False
+        if self.settings.provider != PROVIDER_DEMO:
+            try:
+                stored_key = self._secret_store.get(self.settings.provider)
+            except SecretStoreError as exc:
+                stored_key = None
+                self._secret_store_error = str(exc)
+            if stored_key:
+                self._session_key = stored_key
+                self._session_key_provider = self.settings.provider
+                self._secret_key_persisted = True
 
         self._generating = False
         self._demo_active = False
@@ -860,7 +875,12 @@ class MinutesApp:
         _SettingsDialog(self)
 
     def apply_settings_from_dialog(
-        self, provider: str, model: str, base_url: str, new_session_key: str
+        self,
+        provider: str,
+        model: str,
+        base_url: str,
+        new_session_key: str,
+        remember_key: bool = True,
     ) -> None:
         provider = normalize_provider(provider)
         if provider == PROVIDER_DEMO:
@@ -869,9 +889,22 @@ class MinutesApp:
         if self._demo_active:
             self.exit_demo_mode()
         self.settings = GuiSettings(provider=provider, model=model.strip(), base_url=base_url.strip())
+        self._secret_key_persisted = False
         if new_session_key.strip():
             self._session_key = new_session_key.strip()
             self._session_key_provider = provider
+        elif self._session_key_provider != provider and remember_key:
+            # Switching provider with a blank key field: reuse that provider's
+            # previously remembered key, if any.
+            try:
+                stored = self._secret_store.get(provider)
+            except SecretStoreError as exc:
+                stored = None
+                self._secret_store_error = str(exc)
+            if stored:
+                self._session_key = stored
+                self._session_key_provider = provider
+                self._secret_key_persisted = True
         try:
             save_gui_settings(self.settings, self.settings_path)
         except OSError as exc:
@@ -880,6 +913,36 @@ class MinutesApp:
                 f"非敏感设置未能写入磁盘：{exc}\n本次会话内仍然生效。",
                 parent=self.root,
             )
+
+        key_for_provider = (
+            self._session_key if self._session_key_provider == provider else None
+        )
+        if remember_key and key_for_provider:
+            try:
+                self._secret_store.set(provider, key_for_provider)
+                self._secret_key_persisted = True
+                self._secret_store_error = None
+            except SecretStoreError as exc:
+                self._secret_store_error = str(exc)
+                messagebox.showwarning(
+                    "无法记住 API Key",
+                    f"{exc}\n本次会话仍可使用该 Key，但下次启动需要重新输入。",
+                    parent=self.root,
+                )
+        elif not remember_key:
+            try:
+                self._secret_store.delete(provider)
+                self._secret_key_persisted = False
+                self._secret_store_error = None
+            except SecretStoreError as exc:
+                self._secret_store_error = str(exc)
+                messagebox.showwarning(
+                    "无法删除已保存的 API Key",
+                    f"{exc}\n可在 Windows 凭据管理器中手动删除 "
+                    f"MeetingMinutes:api-key:{provider}。",
+                    parent=self.root,
+                )
+
         self._refresh_status()
         config = None
         try:
@@ -888,9 +951,13 @@ class MinutesApp:
         except ConfigError as exc:
             self._set_inline_status(f"未配置模型 API：{exc}", WARN_TEXT)
         else:
+            if remember_key and self._secret_key_persisted:
+                key_note = "API Key 已保存到 Windows 凭据管理器，下次启动无需重输。"
+            else:
+                key_note = "API Key 仅保存在本次会话内存中，关闭窗口后失效。"
             self._set_inline_status(
                 f"API 已就绪：{PROVIDER_LABELS.get(config.provider, config.provider)} · {config.model}。"
-                "API Key 仅保存在本次会话内存中。",
+                + key_note,
                 SUCCESS,
             )
 
@@ -1177,6 +1244,7 @@ class _SettingsDialog(tk.Toplevel):
         self.model_var = tk.StringVar(value=app.settings.model)
         self.base_url_var = tk.StringVar(value=app.settings.base_url)
         self.key_var = tk.StringVar()
+        self.remember_var = tk.BooleanVar(value=True)
 
         outer = tk.Frame(self, bg=BG)
         outer.pack(fill="both", expand=True, padx=20, pady=18)
@@ -1186,7 +1254,8 @@ class _SettingsDialog(tk.Toplevel):
         tk.Label(
             outer,
             text="非敏感设置保存到 %APPDATA%\\MeetingMinutes\\settings.json。\n"
-            "API Key 只保存在本次会话内存中，不写入磁盘、日志或输出文件。",
+            "API Key 默认保存到 Windows 凭据管理器（仅当前 Windows 用户可读），\n"
+            "不写入 settings.json、日志、文档或任何普通文本文件。",
             bg=BG,
             fg=MUTED,
             font=app._font(9),
@@ -1229,7 +1298,21 @@ class _SettingsDialog(tk.Toplevel):
         self.key_entry.pack(fill="x")
         tk.Label(
             inner,
-            text="留空则使用环境变量或本次会话已有的同提供方密钥。",
+            text="留空则使用已记住的、环境变量或本次会话已有的同提供方密钥。",
+            bg=CARD,
+            fg=MUTED,
+            font=app._font(8),
+        ).pack(anchor="w")
+        self.remember_key_check = ttk.Checkbutton(
+            inner,
+            text="记住 API Key（Windows 凭据管理器；下次启动无需重输）",
+            variable=self.remember_var,
+            style="Card.TCheckbutton",
+        )
+        self.remember_key_check.pack(anchor="w", pady=(6, 0))
+        tk.Label(
+            inner,
+            text="取消勾选并保存会删除已记住的 Key；本次会话仍可使用刚输入的 Key。",
             bg=CARD,
             fg=MUTED,
             font=app._font(8),
@@ -1294,7 +1377,9 @@ class _SettingsDialog(tk.Toplevel):
             self.base_url_entry.focus_set()
             return
         new_key = self.key_var.get().strip()
-        self.app.apply_settings_from_dialog(provider, model, base, new_key)
+        self.app.apply_settings_from_dialog(
+            provider, model, base, new_key, remember_key=bool(self.remember_var.get())
+        )
         self.destroy()
 
 
