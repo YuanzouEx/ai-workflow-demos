@@ -7,6 +7,7 @@ import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -16,7 +17,13 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from meeting_minutes.demo_data import load_demo_sample_text
 from meeting_minutes.errors import InputError
 from meeting_minutes.models import MinutesData, UnparsedItem
-from meeting_minutes.outputs import derive_sidecar_paths, ensure_docx_path, write_outputs
+from meeting_minutes.outputs import (
+    derive_sidecar_paths,
+    ensure_docx_path,
+    ensure_output_targets_writable,
+    find_writable_output_path,
+    write_outputs,
+)
 from meeting_minutes.providers import DemoProvider
 from meeting_minutes.render_docx import render_failure_docx, render_minutes_docx
 from meeting_minutes.render_text import (
@@ -326,6 +333,79 @@ class OutputsTests(unittest.TestCase):
             self.assertFalse((root / "b.docx").exists())
             with self.assertRaises(InputError):
                 write_outputs(outcome, root / "c.docx", summary_path=root / "c.DOCX")
+
+    def test_locked_existing_output_is_detected_with_actionable_message(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            locked = root / "minutes.docx"
+            locked.write_bytes(b"existing locked minutes")
+            with mock.patch(
+                "meeting_minutes.outputs._can_write_existing",
+                side_effect=lambda p: Path(p) != locked,
+            ):
+                with self.assertRaises(InputError) as ctx:
+                    ensure_output_targets_writable(locked)
+            message = str(ctx.exception)
+            self.assertIn("占用或不可写", message)
+            self.assertIn("Word", message)
+            self.assertIn("minutes.docx", message)
+            self.assertEqual(locked.read_bytes(), b"existing locked minutes")
+
+    def test_find_writable_output_path_chooses_free_numbered_sibling(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            locked = root / "minutes.docx"
+            locked.write_bytes(b"old")
+            summary = root / "minutes.txt"
+            json_out = root / "minutes.json"
+            with mock.patch(
+                "meeting_minutes.outputs._can_write_existing",
+                side_effect=lambda p: Path(p) != locked,
+            ):
+                alternate = find_writable_output_path(
+                    locked, summary_path=summary, json_path=json_out
+                )
+            self.assertEqual(alternate, root / "minutes_2.docx")
+            # A pre-existing _2 sidecar pushes the next candidate to _3.
+            (root / "minutes_2.txt").write_text("already here", encoding="utf-8")
+            with mock.patch(
+                "meeting_minutes.outputs._can_write_existing",
+                side_effect=lambda p: Path(p) != locked,
+            ):
+                alternate3 = find_writable_output_path(
+                    locked, summary_path=summary, json_path=json_out
+                )
+            self.assertEqual(alternate3, root / "minutes_3.docx")
+            # With no lock, the normal target is returned unchanged.
+            with mock.patch(
+                "meeting_minutes.outputs._can_write_existing", return_value=True
+            ):
+                self.assertEqual(
+                    find_writable_output_path(
+                        locked, summary_path=summary, json_path=json_out
+                    ),
+                    locked,
+                )
+            # Missing file with writable parent is ready without any probe.
+            self.assertEqual(
+                find_writable_output_path(root / "brand_new.docx"),
+                root / "brand_new.docx",
+            )
+
+    def test_permission_error_during_write_becomes_friendly_input_error(self):
+        outcome = demo_outcome()
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "minutes.docx"
+            err = PermissionError(13, "Permission denied", str(out))
+            with mock.patch(
+                "meeting_minutes.outputs.render_minutes_docx", side_effect=err
+            ):
+                with self.assertRaises(InputError) as ctx:
+                    write_outputs(outcome, out)
+            message = str(ctx.exception)
+            self.assertIn("正在被其他程序占用或没有写入权限", message)
+            self.assertIn("Word", message)
+            self.assertIn(out.name, message)
 
 
 if __name__ == "__main__":

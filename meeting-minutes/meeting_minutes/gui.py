@@ -39,7 +39,13 @@ from .demo_data import (
     load_demo_sample_text,
 )
 from .errors import AIFailure, ConfigError, InputError, MinutesError
-from .outputs import OutputPaths, derive_sidecar_paths, ensure_docx_path, write_outputs
+from .outputs import (
+    OutputPaths,
+    derive_sidecar_paths,
+    ensure_docx_path,
+    find_writable_output_path,
+    write_outputs,
+)
 from .providers import DemoProvider, ModelProvider, build_provider
 from .render_docx import render_failure_docx
 from .service import GenerationOutcome, GenerationRequest, MinutesService
@@ -150,6 +156,7 @@ class MinutesApp:
         self._demo_active = False
         self._pre_demo_draft: dict | None = None
         self._last_result: Path | None = None
+        self._output_notice: str | None = None
         self._loaded_path: Path | None = None
         self._result_queue: queue.Queue = queue.Queue()
 
@@ -943,16 +950,36 @@ class MinutesApp:
             return
         if not output_path.is_absolute():
             output_path = (Path.cwd() / output_path).resolve()
-        summary_path = json_path = None
+        want_summary = bool(self.summary_var.get())
+        want_json = bool(self.json_var.get())
         try:
             derived_txt, derived_json = derive_sidecar_paths(output_path)
         except InputError as exc:
             self._set_inline_status(str(exc), ERROR)
             return
-        if self.summary_var.get():
-            summary_path = derived_txt
-        if self.json_var.get():
-            json_path = derived_json
+        summary_path = derived_txt if want_summary else None
+        json_path = derived_json if want_json else None
+
+        output_notice = ""
+        try:
+            safe_output = find_writable_output_path(
+                output_path, summary_path=summary_path, json_path=json_path
+            )
+        except InputError as exc:
+            self._set_inline_status(str(exc), ERROR)
+            self.output_entry.focus_set()
+            return
+        if safe_output != output_path:
+            original_name = output_path.name
+            output_path = safe_output
+            self.output_var.set(str(output_path))
+            derived_txt, derived_json = derive_sidecar_paths(output_path)
+            summary_path = derived_txt if want_summary else None
+            json_path = derived_json if want_json else None
+            output_notice = (
+                f"原输出文件“{original_name}”正被占用或不可写，"
+                f"已自动改用“{output_path.name}”。"
+            )
 
         request = GenerationRequest(
             text=text,
@@ -977,8 +1004,12 @@ class MinutesApp:
 
         service = MinutesService(provider, limits=config.limits)
         include_evidence = bool(self.evidence_var.get())
+        self._output_notice = output_notice or None
         self._set_generating(True)
-        self._set_inline_status("正在调用模型整理文字稿…请稍候（多段长稿会更久）。", PRIMARY)
+        starting_status = "正在调用模型整理文字稿…请稍候（多段长稿会更久）。"
+        if output_notice:
+            starting_status = f"{output_notice}{starting_status}"
+        self._set_inline_status(starting_status, WARN_TEXT if output_notice else PRIMARY)
         self._result_queue = queue.Queue()
         result_queue = self._result_queue
 
@@ -1003,12 +1034,31 @@ class MinutesApp:
                         original_text=text,
                         reason=str(exc.reason),
                     )
+                except PermissionError as fallback_exc:  # pragma: no cover - rare I/O path
+                    result_queue.put(
+                        (
+                            "error",
+                            "AI 整理失败，且降级 Word 无法写入（可能被 Word 等程序占用或没有写入权限）："
+                            f"{fallback_exc.filename or output_path}",
+                        )
+                    )
+                    return
                 except Exception as fallback_exc:  # pragma: no cover - rare I/O path
                     result_queue.put(("error", f"AI 整理失败，且写入降级文档失败：{fallback_exc}"))
                     return
                 result_queue.put(("ai_failed", str(exc.reason), fallback))
+            except PermissionError as exc:
+                result_queue.put(
+                    (
+                        "error",
+                        f"无法写入输出文件：{exc.filename or output_path}\n"
+                        "文件可能正被 Word 等程序占用或没有写入权限，请关闭占用程序或更换输出路径后重试。",
+                    )
+                )
             except MinutesError as exc:
                 result_queue.put(("error", str(exc)))
+            except OSError as exc:
+                result_queue.put(("error", f"写入或读取文件失败：{exc}"))
             except Exception as exc:  # keep the GUI alive and report something actionable
                 result_queue.put(("error", f"未预期错误：{type(exc).__name__}: {exc}"))
             else:
@@ -1036,6 +1086,8 @@ class MinutesApp:
         self._set_generating(False)
         self._last_result = paths.docx
         self._show_result_buttons()
+        output_notice = self._output_notice or ""
+        self._output_notice = None
         counts = outcome.counts()
         extras: list[str] = []
         if paths.summary is not None:
@@ -1050,6 +1102,8 @@ class MinutesApp:
         )
         if extras:
             message += "｜同时生成：" + "、".join(extras)
+        if output_notice:
+            message = output_notice + " " + message
         self._set_inline_status(message, SUCCESS)
         self.root.update_idletasks()
 
@@ -1057,8 +1111,11 @@ class MinutesApp:
         self._set_generating(False)
         self._last_result = fallback
         self._show_result_buttons()
+        output_notice = self._output_notice or ""
+        self._output_notice = None
         self._set_inline_status(
-            f"AI 整理失败，已生成含完整原文的降级 Word，请人工处理：{fallback.name}", ERROR
+            f"{output_notice} AI 整理失败，已生成含完整原文的降级 Word，请人工处理：{fallback.name}".strip(),
+            ERROR,
         )
         messagebox.showwarning(
             "AI 整理失败",
@@ -1068,6 +1125,7 @@ class MinutesApp:
 
     def _finish_error(self, message: str) -> None:
         self._set_generating(False)
+        self._output_notice = None
         self._set_inline_status(f"生成失败：{message}", ERROR)
         messagebox.showerror("无法生成纪要", message, parent=self.root)
 

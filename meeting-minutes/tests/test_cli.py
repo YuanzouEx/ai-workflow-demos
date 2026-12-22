@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -208,6 +209,23 @@ class CLITests(unittest.TestCase):
             self.assertIn("原始文字稿", texts)
             self.assertIn("陈晨：最后，客户满意度调研原定这个月完成，现在数据还没收齐，需要延后。"
                           "调研由许安继续跟进，新的截止日期等数据齐了再定。", texts)
+
+    def test_locked_output_file_fails_early_with_actionable_message(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "locked.docx"
+            out.write_bytes(b"original bytes")
+            with mock.patch(
+                "meeting_minutes.outputs._can_write_existing",
+                side_effect=lambda p: Path(p) != out,
+            ):
+                rc, stdout, stderr = self._run(
+                    ["--demo", "--input", str(SAMPLE), "--output", str(out)]
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("占用或不可写", stderr)
+            self.assertIn("关闭占用该文件的程序", stderr)
+            self.assertIn("locked.docx", stderr)
+            self.assertEqual(out.read_bytes(), b"original bytes")
 
 
 if __name__ == "__main__":

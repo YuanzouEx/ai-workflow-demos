@@ -19,7 +19,11 @@ from meeting_minutes.errors import (
     InputError,
     MinutesError,
 )
-from meeting_minutes.outputs import ensure_docx_path, write_outputs
+from meeting_minutes.outputs import (
+    ensure_docx_path,
+    ensure_output_targets_writable,
+    write_outputs,
+)
 from meeting_minutes.providers import build_provider
 from meeting_minutes.render_docx import render_failure_docx
 from meeting_minutes.service import GenerationRequest, MinutesService
@@ -134,6 +138,9 @@ def run(
             raise InputError("--demo 使用内置预置响应，不能同时指定 --provider/--model/--base-url/--api-key。")
 
         output_path = ensure_docx_path(args.output)
+        ensure_output_targets_writable(
+            output_path, summary_path=args.summary, json_path=args.json_path
+        )
         if args.input:
             raw_text = _read_text_input(args.input)
         else:

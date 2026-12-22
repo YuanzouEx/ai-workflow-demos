@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -251,6 +252,32 @@ class GuiSmokeTests(unittest.TestCase):
         self.assertEqual(rows[0][2:], ["张三", "2026-12-23（推定）", "未开始"])
         self.assertEqual(app.date_var.get(), "")
         self.assertEqual(app.location_var.get(), "")
+
+    def test_locked_output_file_is_auto_renamed_to_numbered_sibling(self):
+        app = self._app()
+        app.enter_demo_mode()
+        locked = self.tmp / "年度总结纪要.docx"
+        locked.write_bytes(b"previous locked minutes")
+        app.output_var.set(str(locked))
+        app.summary_var.set(True)
+        with mock.patch(
+            "meeting_minutes.outputs._can_write_existing",
+            side_effect=lambda p: Path(p) != locked,
+        ):
+            app.generate_button.invoke()
+            self._wait_generation(app)
+        alternate = self.tmp / "年度总结纪要_2.docx"
+        self.assertTrue(alternate.exists())
+        self.assertTrue(alternate.with_suffix(".txt").exists())
+        self.assertFalse(alternate.with_suffix(".json").exists())
+        self.assertEqual(app.output_var.get(), str(alternate))
+        self.assertEqual(app._last_result, alternate)
+        self.assertEqual(locked.read_bytes(), b"previous locked minutes")
+        status = app.status_label.cget("text")
+        self.assertIn("原输出文件", status)
+        self.assertIn("已自动改用", status)
+        self.assertIn("年度总结纪要_2.docx", status)
+        self.assertEqual(app.provider_status_label.cget("text"), "演示模式｜非真实 AI")
 
     def test_settings_are_applied_in_memory_and_key_never_saved(self):
         app = self._app()
